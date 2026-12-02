@@ -12,8 +12,10 @@ import {
   nachfristEnde,
   PRUEFER_LANDESRECHT,
   type DeadlineRule,
+  type ScheduleEntry,
   type Verfahren,
 } from "@/lib/fristen";
+import { istVerschiebbar } from "@/lib/fristen/spielraum";
 import { parseAngaben } from "@/lib/wahlausschreiben";
 import { fromDbDate, toBerlinLocal, toDbDate } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
@@ -101,17 +103,22 @@ export async function getActiveElection() {
   });
 }
 
+type ElectionForSchedule = {
+  wahltag: Date;
+  wahlausschreibenAm: Date | null;
+  amtszeitEnde: Date | null;
+  nachfristBekanntgemachtAm: Date | null;
+  result?: { festgestelltAm: Date | null } | null;
+};
+
 /**
- * Berechnet den Wahlkalender neu und speichert ihn.
- * Manuell überschriebene Termine bleiben unangetastet; erledigte behalten ihren Status.
- * Termine von Regeln, die nicht mehr gelten (z. B. nach Verfahrenswechsel), werden entfernt, sofern nicht erledigt.
+ * Gesetzlicher Wahlkalender einer Wahl (ohne manuelle Änderungen): Regeln ab Wahltag bzw. Erlass des
+ * Wahlausschreibens, dazu ereignisbezogene Fristen (Nachfrist, Aushang des Ergebnisses, Anfechtung).
  */
-export async function recalculateDeadlines(electionId: string) {
-  const election = await prisma.election.findUniqueOrThrow({
-    where: { id: electionId },
-    include: { result: { select: { festgestelltAm: true } } },
-  });
-  const rules = await loadRules(election.verfahren);
+export function gesetzlicherKalender(
+  election: ElectionForSchedule,
+  rules: readonly DeadlineRule[],
+): ScheduleEntry[] {
   const schedule = computeSchedule(fromDbDate(election.wahltag), rules, {
     wahlausschreibenAm: election.wahlausschreibenAm
       ? fromDbDate(election.wahlausschreibenAm)
@@ -156,6 +163,22 @@ export async function recalculateDeadlines(electionId: string) {
       },
     );
   }
+  return schedule;
+}
+
+/**
+ * Berechnet den Wahlkalender neu und speichert ihn.
+ * Vom Wahlvorstand verschobene Termine bleiben erhalten (feste Fristen werden immer neu berechnet);
+ * ob sie noch im rechtlichen Rahmen liegen, zeigt der Wahlkalender an. Erledigte behalten ihren Status.
+ * Termine von Regeln, die nicht mehr gelten (z. B. nach Verfahrenswechsel), werden entfernt, sofern nicht erledigt.
+ */
+export async function recalculateDeadlines(electionId: string) {
+  const election = await prisma.election.findUniqueOrThrow({
+    where: { id: electionId },
+    include: { result: { select: { festgestelltAm: true } } },
+  });
+  const rules = await loadRules(election.verfahren);
+  const schedule = gesetzlicherKalender(election, rules);
 
   const dienstschluss = parseAngaben(
     election.wahlausschreibenAngaben,
@@ -166,7 +189,10 @@ export async function recalculateDeadlines(electionId: string) {
 
   await prisma.$transaction([
     ...schedule
-      .filter((s) => !byKey.get(s.key)?.manuellUeberschrieben)
+      .filter(
+        (s) =>
+          !(byKey.get(s.key)?.manuellUeberschrieben && istVerschiebbar(s.key)),
+      )
       .map((s) =>
         prisma.deadline.upsert({
           where: { electionId_ruleKey: { electionId, ruleKey: s.key } },
@@ -178,7 +204,7 @@ export async function recalculateDeadlines(electionId: string) {
               ? (dienstschluss ?? null)
               : null,
           },
-          update: { datum: toDbDate(s.date) },
+          update: { datum: toDbDate(s.date), manuellUeberschrieben: false },
         }),
       ),
     prisma.deadline.deleteMany({

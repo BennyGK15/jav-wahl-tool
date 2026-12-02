@@ -34,6 +34,11 @@ export default async function WahlBearbeitenPage({
   const gesperrt =
     election.status === "abgeschlossen" ||
     Boolean(election.result?.festgestelltAm);
+  const ausschreibenFreigegeben =
+    election.verfahren === "regulaer" &&
+    (await prisma.document.count({
+      where: { electionId: id, typ: "wahlausschreiben" },
+    })) > 0;
 
   return (
     <div className="grid max-w-3xl gap-6">
@@ -49,9 +54,8 @@ export default async function WahlBearbeitenPage({
           <CardDescription>
             Nach dem Speichern werden der Wahlkalender neu berechnet und – bei
             geändertem Wahltag – Wahlberechtigung und Wählbarkeit aller Personen
-            neu geprüft. Manuell überschriebene Termine bleiben erhalten. Ein
-            bereits freigegebenes Wahlausschreiben muss danach neu freigegeben
-            werden.
+            neu geprüft. Verschobene Termine bleiben erhalten; liegen sie danach
+            außerhalb des rechtlichen Rahmens, zeigt der Wahlkalender das an.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -65,6 +69,11 @@ export default async function WahlBearbeitenPage({
               action={updateElectionAction}
               submitLabel="Änderungen speichern"
               erlassMonate={erlassMonate}
+              wahltagGesperrt={
+                ausschreibenFreigegeben
+                  ? "Das Wahlausschreiben ist freigegeben und nennt diesen Wahltag. Nach dem Erlass dürfen nur offenbare Unrichtigkeiten berichtigt werden (§ 9 Abs. 5 LPVGWO) – eine Verschiebung bitte mit Rechtsamt oder Gewerkschaft klären."
+                  : undefined
+              }
               defaults={{
                 electionId: election.id,
                 dienststelle: election.dienststelle,

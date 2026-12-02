@@ -26,6 +26,7 @@ export function ElectionForm({
   defaults,
   submitLabel = "Wahl anlegen und Kalender berechnen",
   erlassMonate = 2,
+  wahltagGesperrt,
 }: Readonly<{
   action?: (
     prev: CreateElectionState,
@@ -35,6 +36,8 @@ export function ElectionForm({
   submitLabel?: string;
   /** Vorlauf des Wahlausschreibens laut Fristregel (Monate) */
   erlassMonate?: number;
+  /** Begründung, warum der Wahltag nicht mehr geändert werden kann */
+  wahltagGesperrt?: string;
 }>) {
   const [state, formAction, pending] = useActionState(action, initial);
   const [anzahl, setAnzahl] = useState<number | null>(
@@ -191,7 +194,19 @@ export function ElectionForm({
               required
               value={wahltag}
               onChange={(e) => setWahltag(e.target.value)}
+              readOnly={Boolean(wahltagGesperrt)}
+              aria-describedby={
+                wahltagGesperrt ? "wahltag-gesperrt" : undefined
+              }
             />
+            {wahltagGesperrt && (
+              <p
+                id="wahltag-gesperrt"
+                className="max-w-sm text-xs text-muted-foreground"
+              >
+                {wahltagGesperrt}
+              </p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="amtszeitEnde">
@@ -207,7 +222,7 @@ export function ElectionForm({
             />
           </div>
         </div>
-        {vorschlag && (
+        {vorschlag && !wahltagGesperrt && (
           <div
             role="status"
             className="grid gap-2 border-l-4 border-l-foreground bg-highlight p-4 text-sm"

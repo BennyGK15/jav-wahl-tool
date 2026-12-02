@@ -25,6 +25,8 @@ const LABELS: Record<string, string> = {
   "deadline.auto_done": "Termin automatisch erledigt",
   "deadline.auto_reopened": "Automatischen Haken zurückgenommen",
   "deadline.time": "Uhrzeit eines Termins geändert",
+  "deadline.moved": "Termin verschoben",
+  "deadline.reset": "Termin auf gesetzlichen Termin zurückgesetzt",
   "rule.verified": "Fristregel als geprüft markiert",
   "rule.unverified": "Prüfung einer Fristregel zurückgenommen",
   "voter.created": "Person erfasst",

@@ -8,7 +8,8 @@ import { fromDbDate, toDbDate } from "@/lib/dates";
 import { verfahrensauskunft } from "@/lib/jav";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requirePermission } from "@/lib/session";
-import { recalculateDeadlines } from "@/server/elections";
+import { spaetesterErlass } from "@/lib/fristen";
+import { loadRules, recalculateDeadlines } from "@/server/elections";
 import { VERSAMMLUNG_KENNWORT } from "@/server/ergebnis";
 import { recomputeEligibility } from "@/server/voters";
 
@@ -93,6 +94,29 @@ export async function updateElectionAction(
   }
 
   const wahltagGeaendert = fromDbDate(election.wahltag) !== d.wahltag;
+  let erlassBehalten = true;
+  if (wahltagGeaendert && d.verfahren === "regulaer") {
+    // Der Wahltag steht im Wahlausschreiben (§ 9 Abs. 2 LPVGWO). Nach dem Erlass dürfen nur offenbare
+    // Unrichtigkeiten berichtigt werden (§ 9 Abs. 5) – eine Verschiebung gehört nicht dazu.
+    const freigegeben = await prisma.document.count({
+      where: { electionId: election.id, typ: "wahlausschreiben" },
+    });
+    if (freigegeben > 0)
+      return {
+        error:
+          "Das Wahlausschreiben ist bereits freigegeben und nennt den Wahltag. Eine Verschiebung ist keine „offenbare Unrichtigkeit“ (§ 9 Abs. 5 LPVGWO) und kann hier nicht eingetragen werden. Bitte mit Rechtsamt oder Gewerkschaft klären – in der Regel muss die Wahl mit einem neuen Wahlausschreiben neu eingeleitet werden.",
+      };
+    // Ein geplanter Erlass bleibt, solange er zum neuen Wahltag noch rechtzeitig ist
+    const spaetestens = spaetesterErlass(
+      d.wahltag,
+      await loadRules("regulaer"),
+    );
+    erlassBehalten = Boolean(
+      election.wahlausschreibenAm &&
+      spaetestens &&
+      fromDbDate(election.wahlausschreibenAm) <= spaetestens,
+    );
+  }
   await prisma.election.update({
     where: { id: election.id },
     data: {
@@ -101,8 +125,8 @@ export async function updateElectionAction(
       wahltag: toDbDate(d.wahltag),
       amtszeitEnde: d.amtszeitEnde ? toDbDate(d.amtszeitEnde) : null,
       wahlberechtigteSchaetzung: d.wahlberechtigte,
-      // Ein festgelegtes Erlassdatum könnte zum neuen Wahltag zu spät sein – dann neu festlegen
-      ...(wahltagGeaendert ? { wahlausschreibenAm: null } : {}),
+      // Ein geplantes Erlassdatum, das zum neuen Wahltag zu spät wäre, wird verworfen
+      ...(erlassBehalten ? {} : { wahlausschreibenAm: null }),
     },
   });
 

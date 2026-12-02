@@ -432,6 +432,16 @@ function applyRule(
   }
 }
 
+/** Spätester zulässiger Erlass des Wahlausschreibens (§ 9 Abs. 1 LPVGWO) oder undefined, wenn es keine Regel dafür gibt. */
+export function spaetesterErlass(
+  wahltag: IsoDate,
+  rules: readonly DeadlineRule[] = rulesFor("regulaer"),
+  opts?: WorkdayOptions,
+): IsoDate | undefined {
+  const rule = rules.find((r) => r.key === "wahlausschreiben");
+  return rule ? applyRule(wahltag, rule, opts) : undefined;
+}
+
 /**
  * Berechnet den Wahlkalender ausgehend vom ersten Wahltag.
  * Übergebene Regeln müssen bereits auf EIN Verfahren gefiltert sein (siehe rulesFor).
@@ -443,10 +453,7 @@ export function computeSchedule(
   options: ScheduleOptions = {},
 ): ScheduleEntry[] {
   parseIso(wahltag);
-  const ausschreibenRule = rules.find((r) => r.key === "wahlausschreiben");
-  const latestAusschreiben = ausschreibenRule
-    ? applyRule(wahltag, ausschreibenRule, options)
-    : undefined;
+  const latestAusschreiben = spaetesterErlass(wahltag, rules, options);
 
   if (
     options.wahlausschreibenAm &&
