@@ -51,7 +51,10 @@ export default async function AushaengePage({
   await syncErledigt(id);
   const election = await prisma.election.findUnique({
     where: { id },
-    include: { deadlines: true, result: { select: { festgestelltAm: true } } },
+    include: {
+      deadlines: true,
+      result: { select: { festgestelltAm: true, bekanntgegebenAm: true } },
+    },
   });
   if (!election) notFound();
   if (election.einrichtungOffen)
@@ -93,9 +96,11 @@ export default async function AushaengePage({
       : null,
     nachfristEnde: frist.get("nachfrist_ende") ?? null,
     wvEinladung: frist.get("wv_einladung") ?? null,
-    ergebnisBekanntgabe: election.result?.festgestelltAm
-      ? toBerlinLocal(election.result.festgestelltAm).slice(0, 10)
-      : null,
+    ergebnisBekanntgabe: election.result?.bekanntgegebenAm
+      ? fromDbDate(election.result.bekanntgegebenAm)
+      : election.result?.festgestelltAm
+        ? toBerlinLocal(election.result.festgestelltAm).slice(0, 10)
+        : null,
     aushangErgebnisEnde: frist.get("aushang_ergebnis_ende") ?? null,
     bekanntmachungsort: a.bekanntmachungsort ?? null,
     auslageOrt: a.auslageOrt ?? null,

@@ -10,14 +10,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { todayBerlin } from "@/lib/dates";
 import { SPIELRAUM_LABEL } from "@/lib/fristen/spielraum";
 import { imRegelWahlzeitraum, schwellenHinweise } from "@/lib/jav";
+import { formatWahltage } from "@/lib/planung";
 import { hasPermission } from "@/lib/rbac";
 import { requireSession } from "@/lib/session";
 import { formatIsoDate } from "@/lib/utils";
-import { parseAngaben } from "@/lib/wahlausschreiben";
 import { phasenFuer, SCHRITTE, seiteHref, type PhaseKey } from "@/lib/ablauf";
 import { AUTO_ERLEDIGT, AUTO_HINWEIS } from "@/lib/auto-erledigt";
 import { syncErledigt } from "@/server/auto-erledigt";
@@ -25,9 +24,10 @@ import { ladeKalender, type KalenderZeile } from "@/server/kalender";
 import { voterCounts } from "@/server/voters";
 import {
   applyDienstschlussAllAction,
-  setDienstschlussAction,
+  erlassVorschlagUebernehmenAction,
   toggleDeadlineDone,
 } from "./actions";
+import { PlanungForm } from "./planung-form";
 import { TerminBearbeiten } from "./termin-bearbeiten";
 
 export const metadata = { title: "Wahlkalender" };
@@ -63,7 +63,8 @@ export default async function WahlPage({
   } catch {
     notFound();
   }
-  const { election, wahltag, zeilen } = kalender;
+  const { election, angaben, wahltag, letzterWahltag, zeilen, planung } =
+    kalender;
   if (election.einrichtungOffen)
     redirect(
       hasPermission(role, "election.manage") ? `/wahl/${id}/einrichtung` : "/",
@@ -77,20 +78,22 @@ export default async function WahlPage({
     : null;
   const today = todayBerlin();
   const versammlung = election.verfahren === "wahlversammlung";
-  const wahltagLabel = versammlung ? "Wahlversammlung" : "Erster Wahltag";
+  const mehrtaegig = Boolean(letzterWahltag && letzterWahltag > wahltag);
+  const wahltagLabel = versammlung
+    ? "Wahlversammlung"
+    : mehrtaegig
+      ? "Wahltage"
+      : "Erster Wahltag";
 
   const offen = zeilen.filter((r) => !r.erledigtAm);
   const ueberfaellig = offen.filter((r) => r.datum < today);
   const verschoben = offen.filter((r) => r.verschoben);
   const verstoesse = offen.filter((r) => r.pruefung.fehler);
   const ungeprueft = zeilen.filter((r) => !r.verified && !r.empfehlung);
-  const dienstschluss = parseAngaben(
-    election.wahlausschreibenAngaben,
-  ).dienstschluss;
   const mitUhrzeit = offen.filter((r) => r.mitUhrzeit);
-  const abweichend = dienstschluss
-    ? mitUhrzeit.filter((r) => r.uhrzeit !== dienstschluss)
-    : [];
+  const abweichend = mitUhrzeit.filter(
+    (r) => r.dienstschlussTag && r.uhrzeit !== r.dienstschlussTag,
+  );
 
   const hinweise: string[] = [];
   if (amtszeitEnde && wahltag > amtszeitEnde)
@@ -104,6 +107,10 @@ export default async function WahlPage({
   if (versammlung && !amtszeitEnde)
     hinweise.push(
       "Ohne Amtszeitende kann die Einladungsfrist zur Wahlversammlung nicht berechnet werden.",
+    );
+  if (!angaben.dienstschluss)
+    hinweise.push(
+      "Der Dienstschluss der Mehrheit ist noch nicht eingetragen – ohne ihn haben die Fristenden keine Uhrzeit.",
     );
   const counts = await voterCounts(election.id);
   if (counts.wahlberechtigt > 0)
@@ -142,7 +149,7 @@ export default async function WahlPage({
           <h1 className="text-3xl">Wahlkalender</h1>
           <p className="text-muted-foreground">
             {election.dienststelle} · {VERFAHREN_LABEL[election.verfahren]} ·{" "}
-            {wahltagLabel} {formatIsoDate(wahltag)}
+            {wahltagLabel} {formatWahltage(wahltag, letzterWahltag)}
           </p>
           <p className="mt-1 text-sm">
             <strong className="tabular-nums">{offen.length}</strong> von{" "}
@@ -165,11 +172,18 @@ export default async function WahlPage({
             )}
           </p>
         </div>
-        {canManage && (
-          <Button asChild size="sm" variant="outline">
-            <Link href={`${base}/bearbeiten`}>Wahltag & Wahl bearbeiten</Link>
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canManage && (
+            <Button asChild size="sm" variant="outline">
+              <a href="#planung">Dienstschluss & Abwesenheiten</a>
+            </Button>
+          )}
+          {canManage && (
+            <Button asChild size="sm" variant="outline">
+              <Link href={`${base}/bearbeiten`}>Wahltag & Wahl bearbeiten</Link>
+            </Button>
+          )}
+        </div>
       </div>
 
       {verstoesse.length > 0 && (
@@ -199,6 +213,77 @@ export default async function WahlPage({
         </div>
       )}
 
+      {(planung.konflikte.length > 0 || planung.vorschlag) && (
+        <section
+          aria-labelledby="planungshinweise"
+          className="grid gap-3 rounded-md border border-l-4 border-l-brand-yellow bg-card p-4 text-sm"
+        >
+          <h2 id="planungshinweise" className="text-base font-bold">
+            Planungshinweise: Abwesenheiten
+          </h2>
+          {planung.konflikte.length > 0 && (
+            <ul className="grid gap-1">
+              {planung.konflikte.map((k) => (
+                <li key={`${k.fenster.key}-${k.zeitraum.von}`}>
+                  <strong>{k.fenster.label}</strong> (
+                  {formatIsoDate(k.fenster.von)} –{" "}
+                  {formatIsoDate(k.fenster.bis)}):{" "}
+                  {k.fenster.key === "wahl"
+                    ? `${k.betroffen} von ${k.gesamt} Wahltagen`
+                    : `${k.betroffen} von ${k.gesamt} Arbeitstagen`}{" "}
+                  fallen in „{k.zeitraum.bezeichnung}“ – {k.fenster.folge}.
+                </li>
+              ))}
+            </ul>
+          )}
+          {planung.vorschlag && (
+            <div className="grid gap-2 border-t pt-3">
+              <p>
+                <strong>Vorschlag:</strong> Wahlausschreiben am{" "}
+                <strong>{formatIsoDate(planung.vorschlag.datum)}</strong>{" "}
+                erlassen. {planung.vorschlag.gruende.join(" ")} Früher erlassen
+                ist zulässig (§ 9 Abs. 1 LPVGWO); alle festen Fristen rücken
+                mit.
+              </p>
+              {canManage && planung.ausschreibenId && (
+                <form action={erlassVorschlagUebernehmenAction}>
+                  <input
+                    type="hidden"
+                    name="deadlineId"
+                    value={planung.ausschreibenId}
+                  />
+                  <input
+                    type="hidden"
+                    name="datum"
+                    value={planung.vorschlag.datum}
+                  />
+                  <Button type="submit" size="sm">
+                    Erlassdatum übernehmen
+                  </Button>
+                </form>
+              )}
+            </div>
+          )}
+          {planung.konflikte.some((k) => k.fenster.key === "wahl") && (
+            <p className="text-muted-foreground">
+              Abwesende können Briefwahl beantragen (§ 23 LPVGWO). Für
+              Beurlaubte kann der Wahlvorstand die Briefwahl auch von sich aus
+              anordnen (§ 25). Vor dem Erlass des Wahlausschreibens lässt sich
+              der Wahltag noch verlegen oder auf bis zu vier Tage ausdehnen (§
+              3).
+            </p>
+          )}
+          {planung.ausschreibenFreigegeben &&
+            planung.konflikte.some((k) => k.fenster.key !== "wahl") && (
+              <p className="text-muted-foreground">
+                Das Wahlausschreiben ist erlassen – die festen Fristen lassen
+                sich nicht mehr verlängern. Sinnvoll ist, rechtzeitig auf die
+                Fristen hinzuweisen (Aushang, E-Mail, Ausbildungsleitung).
+              </p>
+            )}
+        </section>
+      )}
+
       {hinweise.length > 0 && (
         <ul
           role="note"
@@ -207,7 +292,7 @@ export default async function WahlPage({
           {hinweise.map((h) => (
             <li key={h}>{h}</li>
           ))}
-          {ungeprueft.length > 0 && (
+          {ungeprueft.length > 0 && canManage && (
             <li>
               <Link href="/fristen/regeln" className="underline">
                 Fristregeln prüfen
@@ -231,9 +316,16 @@ export default async function WahlPage({
             href: `#frist-${r.key}`,
           }))}
           wahltag={wahltag}
+          letzterWahltag={letzterWahltag}
           wahltagLabel={wahltagLabel}
           heute={today}
+          zeitraeume={planung.abwesenheiten}
         />
+        {planung.abwesenheiten.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Schraffierte Tage: eingetragene Abwesenheitszeiten.
+          </p>
+        )}
       </section>
 
       <details className="rounded-md border bg-card p-4 text-sm">
@@ -264,10 +356,26 @@ export default async function WahlPage({
             </li>
           </ul>
           <p>
+            <strong className="text-foreground">Ferien und Urlaub:</strong> Auch
+            Tage „zwischen den Jahren“, Betriebsruhe oder Berufsschule zählen
+            als Arbeitstage (§ 55 Abs. 1 LPVGWO). Eine feste Frist wird dadurch
+            nicht länger. Steuern lässt sich das nur vorher – über den Wahltag
+            (§ 3) und ein früheres Wahlausschreiben. Dafür gibt es unten die
+            Abwesenheitszeiträume und oben den Vorschlag für das Erlassdatum.
+          </p>
+          <p>
+            <strong className="text-foreground">
+              Freitags früher Schluss:
+            </strong>{" "}
+            Endet eine Frist an einem Freitag, darf sie mit dem Dienstschluss
+            der Mehrheit an diesem Freitag enden (§ 55 Abs. 2). Sie auf Montag
+            zu legen, wäre eine Verlängerung – und die macht die Wahl
+            anfechtbar. Wer Fristenden am Freitag vermeiden will, wählt ein
+            anderes Erlassdatum.
+          </p>
+          <p>
             Den Wahltag selbst bestimmt der Wahlvorstand (§ 3 LPVGWO) – aber nur
             bis zum Erlass des Wahlausschreibens, denn dieses nennt den Wahltag.
-            Uhrzeiten von Fristenden dürfen nicht vor dem Dienstschluss der
-            Mehrheit liegen (§ 55 Abs. 2 LPVGWO).
           </p>
         </div>
       </details>
@@ -297,7 +405,7 @@ export default async function WahlPage({
                         className="grid gap-x-6 gap-y-1 bg-muted/50 px-6 py-3 sm:grid-cols-[11rem_1fr_auto]"
                       >
                         <span className="font-semibold tabular-nums">
-                          {formatIsoDate(e.datum)}
+                          {formatWahltage(e.datum, letzterWahltag)}
                         </span>
                         <span className="font-semibold">
                           <Link href={`${base}/wahltag`}>{wahltagLabel}</Link>
@@ -319,7 +427,6 @@ export default async function WahlPage({
                         today={today}
                         canEdit={canEdit}
                         canManage={canManage}
-                        dienstschluss={dienstschluss}
                       />
                     ),
                   )}
@@ -330,60 +437,57 @@ export default async function WahlPage({
         );
       })}
 
-      <Card id="dienstschluss">
+      <Card id="planung" className="scroll-mt-24">
         <CardHeader>
-          <CardTitle className="text-lg">Uhrzeit für Fristenden</CardTitle>
+          <CardTitle className="text-lg">
+            Dienstschluss und Abwesenheiten
+          </CardTitle>
           <CardDescription>
-            Fristen enden nicht vor Dienstschluss der Mehrheit der
-            Wahlberechtigten (§ 55 Abs. 2 Satz 2 LPVGWO). Die Uhrzeit gilt für
-            Einreichungs-, Berichtigungs-, Einspruchs- und Nachfrist.
+            Grundlage für die Uhrzeit der Fristenden und für die
+            Planungshinweise.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap items-end gap-4">
+        <CardContent className="grid gap-4">
           {canManage ? (
+            <PlanungForm
+              electionId={election.id}
+              dienstschluss={angaben.dienstschluss}
+              dienstschlussFreitag={angaben.dienstschlussFreitag}
+              abwesenheiten={planung.abwesenheiten}
+              wahltag={wahltag}
+            />
+          ) : (
+            <div className="grid gap-1 text-sm">
+              <p>
+                Dienstschluss der Mehrheit:{" "}
+                <strong>
+                  {angaben.dienstschluss
+                    ? `${angaben.dienstschluss} Uhr`
+                    : "nicht festgelegt"}
+                </strong>
+                {angaben.dienstschlussFreitag &&
+                  `, freitags ${angaben.dienstschlussFreitag} Uhr`}
+              </p>
+              {planung.abwesenheiten.map((a) => (
+                <p key={`${a.von}-${a.bezeichnung}`}>
+                  {a.bezeichnung}: {formatIsoDate(a.von)} –{" "}
+                  {formatIsoDate(a.bis)}
+                </p>
+              ))}
+            </div>
+          )}
+          {canEdit && abweichend.length > 0 && (
             <form
-              action={setDienstschlussAction}
-              className="flex items-end gap-2"
+              action={applyDienstschlussAllAction}
+              className="border-t pt-4"
             >
               <input type="hidden" name="electionId" value={election.id} />
-              <label className="grid gap-1 text-sm">
-                <span className="font-medium">Dienstschluss der Mehrheit</span>
-                <Input
-                  name="dienstschluss"
-                  type="time"
-                  required
-                  defaultValue={dienstschluss ?? ""}
-                  className="w-32"
-                />
-              </label>
-              <Button type="submit" size="sm">
-                Speichern
-              </Button>
-            </form>
-          ) : (
-            <p className="text-sm">
-              Dienstschluss der Mehrheit:{" "}
-              <strong>
-                {dienstschluss ? `${dienstschluss} Uhr` : "nicht festgelegt"}
-              </strong>
-            </p>
-          )}
-          {canEdit && dienstschluss && abweichend.length > 0 && (
-            <form action={applyDienstschlussAllAction}>
-              <input type="hidden" name="electionId" value={election.id} />
               <Button type="submit" size="sm" variant="outline">
-                {dienstschluss} Uhr für alle {abweichend.length} abweichenden
-                Fristenden übernehmen
+                Dienstschluss bei allen {abweichend.length} abweichenden
+                Fristenden eintragen
               </Button>
             </form>
           )}
-          {dienstschluss &&
-            abweichend.length === 0 &&
-            mitUhrzeit.length > 0 && (
-              <p className="text-sm text-muted-foreground">
-                Alle offenen Fristenden stehen auf {dienstschluss} Uhr.
-              </p>
-            )}
         </CardContent>
       </Card>
     </div>
@@ -396,19 +500,17 @@ function TerminZeile({
   today,
   canEdit,
   canManage,
-  dienstschluss,
 }: Readonly<{
   z: KalenderZeile;
   base: string;
   today: string;
   canEdit: boolean;
   canManage: boolean;
-  dienstschluss?: string;
 }>) {
   const schritt = SCHRITTE[z.key];
   const erledigt = Boolean(z.erledigtAm);
   const vorDienstschluss = Boolean(
-    dienstschluss && z.uhrzeit && z.uhrzeit < dienstschluss,
+    z.dienstschlussTag && z.uhrzeit && z.uhrzeit < z.dienstschlussTag,
   );
   return (
     <li
@@ -470,6 +572,13 @@ function TerminZeile({
             </Badge>
           )}
         </span>
+        {z.kurzerFreitag && !erledigt && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Endet an einem Freitag: maßgeblich ist der Dienstschluss an diesem
+            Tag ({z.dienstschlussTag} Uhr, § 55 Abs. 2 LPVGWO). Ein Verschieben
+            auf Montag wäre eine unzulässige Verlängerung.
+          </p>
+        )}
         {z.pruefung.fehler && (
           <p role="alert" className="mt-1 text-xs text-destructive">
             {z.pruefung.fehler}
@@ -497,7 +606,7 @@ function TerminZeile({
             }
             verschoben={z.verschoben}
             gesetzlich={z.gesetzlich}
-            dienstschluss={dienstschluss}
+            dienstschluss={z.dienstschlussTag}
             zuruecksetzenLabel={
               ZURUECKSETZEN[z.spielraum.art] ?? "Zurücksetzen"
             }

@@ -2,6 +2,7 @@ import "server-only";
 import { decrypt, encrypt, encryptNullable } from "@/lib/crypto";
 import { fromDbDate } from "@/lib/dates";
 import { eligibility, inAusbildungAm } from "@/lib/jav";
+import { parseAnschrift, type Anschrift } from "@/lib/anschrift";
 import { prisma } from "@/lib/prisma";
 
 /** Zusätzliche Authentifizierungsdaten: Chiffrat ist an genau diesen Datensatz gebunden. */
@@ -216,4 +217,38 @@ export async function importVoters(
   }
   if (data.length) await prisma.voter.createMany({ data });
   return { importiert: data.length, dubletten };
+}
+
+// ---------------------------------------------------------------------------
+// Postanschrift für Briefwahlunterlagen (verschlüsselt, an den Datensatz gebunden)
+// ---------------------------------------------------------------------------
+
+const aadAnschrift = (voterId: string) => `voter:${voterId}:anschrift`;
+
+/** Anschrift speichern (null = löschen). */
+export async function setAnschrift(
+  voterId: string,
+  anschrift: Anschrift | null,
+): Promise<void> {
+  await prisma.voter.update({
+    where: { id: voterId },
+    data: {
+      anschriftEnc: anschrift
+        ? encrypt(JSON.stringify(anschrift), aadAnschrift(voterId))
+        : null,
+    },
+  });
+}
+
+/** Entschlüsselte Anschriften der übergebenen Personen (fehlende/ungültige fehlen in der Map). */
+export function anschriftenLesen(
+  voters: readonly { id: string; anschriftEnc: string | null }[],
+): Map<string, Anschrift> {
+  const out = new Map<string, Anschrift>();
+  for (const v of voters) {
+    if (!v.anschriftEnc) continue;
+    const a = parseAnschrift(decrypt(v.anschriftEnc, aadAnschrift(v.id)));
+    if (a) out.set(v.id, a);
+  }
+  return out;
 }

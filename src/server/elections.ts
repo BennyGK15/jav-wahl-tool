@@ -12,10 +12,12 @@ import {
   nachfristEnde,
   PRUEFER_LANDESRECHT,
   type DeadlineRule,
+  type IsoDate,
   type ScheduleEntry,
   type Verfahren,
 } from "@/lib/fristen";
 import { istVerschiebbar } from "@/lib/fristen/spielraum";
+import { dienstschlussAm, type DienstschlussAngaben } from "@/lib/planung";
 import { parseAngaben } from "@/lib/wahlausschreiben";
 import { fromDbDate, toBerlinLocal, toDbDate } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
@@ -108,7 +110,10 @@ type ElectionForSchedule = {
   wahlausschreibenAm: Date | null;
   amtszeitEnde: Date | null;
   nachfristBekanntgemachtAm: Date | null;
-  result?: { festgestelltAm: Date | null } | null;
+  result?: {
+    festgestelltAm: Date | null;
+    bekanntgegebenAm?: Date | null;
+  } | null;
 };
 
 /**
@@ -139,13 +144,12 @@ export function gesetzlicherKalender(
     });
   }
 
-  // Nach der Feststellung: Aushang des Ergebnisses (§ 31 Abs. 2 LPVGWO) und Anfechtungsfrist (§ 21 LPVG).
-  // Annahme: Das Ergebnis wird am Tag der Feststellung bekanntgegeben.
+  // Nach der Feststellung: Aushang des Ergebnisses (§ 31 LPVGWO) und Anfechtungsfrist (§ 21 LPVG).
+  // Beide laufen ab der Bekanntgabe; solange sie nicht eingetragen ist, gilt der Tag der Feststellung.
   if (election.result?.festgestelltAm) {
-    const bekanntgabe = toBerlinLocal(election.result.festgestelltAm).slice(
-      0,
-      10,
-    );
+    const bekanntgabe = election.result.bekanntgegebenAm
+      ? fromDbDate(election.result.bekanntgegebenAm)
+      : toBerlinLocal(election.result.festgestelltAm).slice(0, 10);
     schedule.push(
       {
         key: AUSHANG_ERGEBNIS.key,
@@ -175,14 +179,14 @@ export function gesetzlicherKalender(
 export async function recalculateDeadlines(electionId: string) {
   const election = await prisma.election.findUniqueOrThrow({
     where: { id: electionId },
-    include: { result: { select: { festgestelltAm: true } } },
+    include: {
+      result: { select: { festgestelltAm: true, bekanntgegebenAm: true } },
+    },
   });
   const rules = await loadRules(election.verfahren);
   const schedule = gesetzlicherKalender(election, rules);
 
-  const dienstschluss = parseAngaben(
-    election.wahlausschreibenAngaben,
-  ).dienstschluss;
+  const angaben = parseAngaben(election.wahlausschreibenAngaben);
   const existing = await prisma.deadline.findMany({ where: { electionId } });
   const byKey = new Map(existing.map((d) => [d.ruleKey, d]));
   const validKeys = new Set(schedule.map((s) => s.key));
@@ -201,10 +205,14 @@ export async function recalculateDeadlines(electionId: string) {
             ruleKey: s.key,
             datum: toDbDate(s.date),
             uhrzeit: FRISTENDEN_MIT_UHRZEIT.includes(s.key)
-              ? (dienstschluss ?? null)
+              ? (dienstschlussAm(angaben, s.date) ?? null)
               : null,
           },
-          update: { datum: toDbDate(s.date), manuellUeberschrieben: false },
+          update: {
+            datum: toDbDate(s.date),
+            manuellUeberschrieben: false,
+            ...uhrzeitNachVerschiebung(byKey.get(s.key), s.date, angaben),
+          },
         }),
       ),
     prisma.deadline.deleteMany({
@@ -217,6 +225,66 @@ export async function recalculateDeadlines(electionId: string) {
   ]);
 
   return schedule;
+}
+
+/**
+ * Uhrzeit eines Fristendes, wenn sich sein Datum ändert: Stand die Uhrzeit auf dem Dienstschluss des alten
+ * Tages (oder fehlte sie), gilt der Dienstschluss des neuen Tages. Eine Uhrzeit vor dem Dienstschluss des
+ * neuen Tages wäre unzulässig (§ 55 Abs. 2 LPVGWO) und wird angehoben.
+ */
+function uhrzeitNachVerschiebung(
+  vorher: { ruleKey: string; datum: Date; uhrzeit: string | null } | undefined,
+  neu: IsoDate,
+  angaben: DienstschlussAngaben,
+): { uhrzeit?: string } {
+  if (!vorher || !FRISTENDEN_MIT_UHRZEIT.includes(vorher.ruleKey)) return {};
+  const soll = dienstschlussAm(angaben, neu);
+  if (!soll) return {};
+  const alt = dienstschlussAm(angaben, fromDbDate(vorher.datum));
+  if (!vorher.uhrzeit || vorher.uhrzeit === alt || vorher.uhrzeit < soll)
+    return vorher.uhrzeit === soll ? {} : { uhrzeit: soll };
+  return {};
+}
+
+/**
+ * Trägt bei offenen Fristenden den Dienstschluss des jeweiligen Tages als Uhrzeit ein (§ 55 Abs. 2 LPVGWO).
+ * `alle: true` überschreibt abweichende Uhrzeiten. Sonst werden nur fehlende Uhrzeiten gesetzt sowie solche,
+ * die dem bisherigen Dienstschluss (`vorher`) entsprachen oder vor dem jetzigen liegen.
+ */
+export async function uhrzeitenAufDienstschluss(
+  electionId: string,
+  { alle, vorher }: { alle: boolean; vorher?: DienstschlussAngaben },
+): Promise<number> {
+  const election = await prisma.election.findUniqueOrThrow({
+    where: { id: electionId },
+    select: { wahlausschreibenAngaben: true },
+  });
+  const angaben = parseAngaben(election.wahlausschreibenAngaben);
+  const deadlines = await prisma.deadline.findMany({
+    where: {
+      electionId,
+      ruleKey: { in: [...FRISTENDEN_MIT_UHRZEIT] },
+      erledigtAm: null,
+    },
+  });
+  let n = 0;
+  for (const d of deadlines) {
+    const iso = fromDbDate(d.datum);
+    const soll = dienstschlussAm(angaben, iso);
+    const anpassen =
+      alle ||
+      !d.uhrzeit ||
+      (vorher && d.uhrzeit === dienstschlussAm(vorher, iso)) ||
+      (soll && d.uhrzeit < soll);
+    if (soll && anpassen && soll !== d.uhrzeit) {
+      await prisma.deadline.update({
+        where: { id: d.id },
+        data: { uhrzeit: soll },
+      });
+      n++;
+    }
+  }
+  return n;
 }
 
 /** Fristende einer gespeicherten Frist als Berliner Ortszeit "YYYY-MM-DD HH:MM" (ohne Uhrzeit: 23:59). */

@@ -42,6 +42,22 @@ export const angabenSchema = z.object({
   briefwahlHinweis: text(1000).optional(),
   /** Ende der Dienststunden der Mehrheit der Wahlberechtigten – Fristenden dürfen nicht davor liegen (§ 55 Abs. 2 LPVGWO) */
   dienstschluss: zeit.optional(),
+  /** Postanschrift des Wahlvorstands – Rücksendeangabe im Fensterbrief und Empfänger der Wahlbriefe */
+  ruecksendeAnschrift: text(150).optional(),
+  /** Abweichender Dienstschluss der Mehrheit am Freitag – gilt für Fristenden an Freitagen (§ 55 Abs. 2: „an diesem Tag“) */
+  dienstschlussFreitag: zeit.optional(),
+  /** Zeiträume, in denen viele Wahlberechtigte nicht da sind (Urlaub, Betriebsruhe, Berufsschule) – nur zur Planung */
+  abwesenheiten: z
+    .array(
+      z.object({
+        von: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        bis: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        bezeichnung: z.string().trim().min(1).max(80),
+      }),
+    )
+    .max(12)
+    .optional()
+    .catch(undefined),
   /** Ergebnis des Losentscheids um den letzten Sitz bei der Verteilung auf Frauen und Männer (§ 7 Abs. 2 Satz 5 LPVGWO) */
   geschlechterLos: z.enum(["w", "m"]).optional(),
   /** Wahlvorstand (strukturiert); ungültige Altdaten werden verworfen statt alle Angaben zu verlieren */

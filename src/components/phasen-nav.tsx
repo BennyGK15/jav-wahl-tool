@@ -44,17 +44,24 @@ const tab = (aktiv: boolean) =>
       : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
   );
 
+export interface NavGruppe {
+  titel: string;
+  links: NavLink[];
+}
+
 export function PhasenNav({
   start,
   phasen,
   extras,
-  verwaltung,
+  mehr,
 }: Readonly<{
   start: NavLink;
   phasen: NavPhase[];
   extras: NavLink[];
-  verwaltung: NavLink[];
+  /** Menü „Mehr“: Werkzeuge und Verwaltung, gruppiert */
+  mehr: NavGruppe[];
 }>) {
+  const verwaltung = mehr.flatMap((g) => g.links);
   const pathname = usePathname();
   const menue = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -160,26 +167,35 @@ export function PhasenNav({
                 "cursor-pointer list-none [&::-webkit-details-marker]:hidden",
               )}
             >
-              Verwaltung <ChevronDown aria-hidden className="size-4" />
+              Mehr <ChevronDown aria-hidden className="size-4" />
             </summary>
-            <ul className="absolute right-0 z-20 mt-px grid min-w-52 border bg-card py-1 text-sm">
-              {verwaltung.map((v) => (
-                <li key={v.href}>
-                  <Link
-                    href={v.href}
-                    aria-current={treffer === v ? "page" : undefined}
-                    className={cn(
-                      "block px-4 py-2 no-underline hover:bg-secondary",
-                      treffer === v
-                        ? "font-semibold text-foreground"
-                        : "text-muted-foreground",
-                    )}
-                  >
-                    {v.label}
-                  </Link>
-                </li>
+            <div className="absolute right-0 z-20 mt-px grid min-w-60 border bg-card py-1 text-sm">
+              {mehr.map((g) => (
+                <div key={g.titel} className="border-b py-1 last:border-b-0">
+                  <p className="px-4 pt-1 pb-0.5 text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                    {g.titel}
+                  </p>
+                  <ul>
+                    {g.links.map((v) => (
+                      <li key={v.href}>
+                        <Link
+                          href={v.href}
+                          aria-current={treffer === v ? "page" : undefined}
+                          className={cn(
+                            "block px-4 py-2 no-underline hover:bg-secondary",
+                            treffer === v
+                              ? "font-semibold text-foreground"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          {v.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
+            </div>
           </details>
         )}
       </nav>

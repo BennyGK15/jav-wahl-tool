@@ -4,7 +4,7 @@ import { fromDbDate, todayBerlin } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { hasPermission } from "@/lib/rbac";
 import { requireSession } from "@/lib/session";
-import { formatIsoDate } from "@/lib/utils";
+import { formatWahltage, wahltage } from "@/lib/planung";
 import { UrneAnsicht, type UrneZeile } from "./urne-ansicht";
 
 export const metadata = { title: "Wahltag – Stimmabgabe" };
@@ -52,6 +52,9 @@ export default async function UrnePage({
     briefUnterlagen: Boolean(v.briefwahlVersandtAm),
   }));
   const wahltag = fromDbDate(election.wahltag);
+  const letzter = election.letzterWahltag
+    ? fromDbDate(election.letzterWahltag)
+    : null;
   const name =
     session.user.displayUsername ?? session.user.username ?? session.user.name;
 
@@ -64,7 +67,7 @@ export default async function UrnePage({
               Wahltag · Stimmabgabe
             </p>
             <p className="text-sm">
-              {election.dienststelle} · {formatIsoDate(wahltag)}
+              {election.dienststelle} · {formatWahltage(wahltag, letzter)}
             </p>
           </div>
           <div className="flex items-center gap-3 text-sm">
@@ -79,13 +82,13 @@ export default async function UrnePage({
         </div>
       </header>
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-6">
-        {todayBerlin() !== wahltag && (
+        {!wahltage(wahltag, letzter).includes(todayBerlin()) && (
           <p
             role="note"
             className="mb-4 border-l-4 border-l-foreground bg-highlight p-3 text-sm"
           >
-            Heute ist nicht der Wahltag ({formatIsoDate(wahltag)}). Stimmabgaben
-            bitte nur am Wahltag vermerken.
+            Heute ist kein Wahltag ({formatWahltage(wahltag, letzter)}).
+            Stimmabgaben bitte nur am Wahltag vermerken.
           </p>
         )}
         <UrneAnsicht zeilen={zeilen} />

@@ -347,10 +347,16 @@ export function berechneAblauf(args: {
   verfahren: Verfahren;
   termine: readonly Termin[];
   wahltag: IsoDate;
+  /** Letzter Tag der Stimmabgabe bei mehrtägiger Wahl (§ 3 LPVGWO) */
+  letzterWahltag?: IsoDate | null;
   ergebnisFestgestellt: boolean;
   heute: IsoDate;
 }): Ablauf {
   const { verfahren, termine, wahltag, ergebnisFestgestellt, heute } = args;
+  const wahlEnde =
+    args.letzterWahltag && args.letzterWahltag > wahltag
+      ? args.letzterWahltag
+      : wahltag;
   const phasen = phasenFuer(verfahren);
   const versammlung = verfahren === "wahlversammlung";
 
@@ -369,7 +375,7 @@ export function berechneAblauf(args: {
       automatisch: AUTO_HINWEIS[t.key],
     };
   });
-  const vorWahl = heute <= wahltag;
+  const vorWahl = heute <= wahlEnde;
   schritte.push({
     id: null,
     key: "wahltag",

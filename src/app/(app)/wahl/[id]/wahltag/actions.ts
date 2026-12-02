@@ -127,16 +127,21 @@ export async function briefwahlStepAction(
       message: "Bitte zuerst den Versand der Unterlagen erfassen.",
     };
   }
+  // Antrag zurückgenommen: Die Anschrift wird nur für die Briefwahl gebraucht und daher gelöscht
+  const antragZurueck = !setzen && field === "briefwahlBeantragtAm";
   await prisma.voter.update({
     where: { id },
-    data: { [field]: setzen ? new Date() : null },
+    data: {
+      [field]: setzen ? new Date() : null,
+      ...(antragZurueck ? { anschriftEnc: null } : {}),
+    },
   });
   await writeAudit({
     userId: session.user.id,
     action: `briefwahl.${step}.${setzen ? "set" : "unset"}`,
     objectType: "voter",
     objectId: id,
-    fields: [field],
+    fields: antragZurueck ? [field, "anschrift"] : [field],
   });
   refresh(voter.electionId);
   return { ok: true };

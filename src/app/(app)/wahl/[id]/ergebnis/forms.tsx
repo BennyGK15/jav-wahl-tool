@@ -9,6 +9,7 @@ import {
   feststellenAction,
   saveAuszaehlungAction,
   saveLosAction,
+  setBekanntgabeAction,
   type FormState,
 } from "./actions";
 
@@ -232,6 +233,48 @@ export function FeststellenForm({
           disabled={pending || (!festgestellt && !bereit)}
         >
           {festgestellt ? "Feststellung aufheben" : "Ergebnis feststellen"}
+        </Button>
+      </div>
+      <Meldung state={state} />
+    </form>
+  );
+}
+
+/** Tag der Bekanntgabe des Ergebnisses – Beginn von Aushang und Anfechtungsfrist. */
+export function BekanntgabeForm({
+  electionId,
+  defaultValue,
+  min,
+  max,
+}: Readonly<{
+  electionId: string;
+  defaultValue: string;
+  min: string;
+  max: string;
+}>) {
+  const [state, action, pending] = useActionState(
+    setBekanntgabeAction,
+    initial,
+  );
+  return (
+    <form action={action} className="grid gap-2">
+      <input type="hidden" name="electionId" value={electionId} />
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="grid gap-1">
+          <Label htmlFor="bekanntgegebenAm">Ergebnis ausgehängt am</Label>
+          <Input
+            id="bekanntgegebenAm"
+            name="bekanntgegebenAm"
+            type="date"
+            required
+            defaultValue={defaultValue}
+            min={min}
+            max={max}
+            className="w-44"
+          />
+        </div>
+        <Button type="submit" size="sm" disabled={pending}>
+          Speichern
         </Button>
       </div>
       <Meldung state={state} />

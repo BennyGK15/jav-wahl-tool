@@ -39,6 +39,14 @@ const REGULAER: OrtFeld[] = [
     pflicht: true,
   },
   {
+    key: "dienstschlussFreitag",
+    label: "Dienstschluss der Mehrheit am Freitag (falls abweichend)",
+    typ: "zeit",
+    hinweis:
+      "Maßgebend ist der Dienstschluss an dem Tag, an dem die Frist endet – z. B. 12:00 Uhr, wenn freitags früher Schluss ist",
+    pflicht: false,
+  },
+  {
     key: "einreichungsstelle",
     label: "Stelle für Wahlvorschläge und Einsprüche",
     typ: "text",

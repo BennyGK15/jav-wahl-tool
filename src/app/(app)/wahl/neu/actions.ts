@@ -5,6 +5,7 @@ import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { toDbDate } from "@/lib/dates";
 import { verfahrensauskunft } from "@/lib/jav";
+import { pruefeLetzterWahltag } from "@/lib/planung";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requirePermission } from "@/lib/session";
 import { getActiveElection, recalculateDeadlines } from "@/server/elections";
@@ -30,6 +31,7 @@ const schema = z.object({
     .max(100_000),
   verfahren: z.enum(["regulaer", "wahlversammlung"]),
   wahltag: isoDate,
+  letzterWahltag: optionalIsoDate,
   amtszeitEnde: optionalIsoDate,
 });
 
@@ -71,6 +73,14 @@ export async function createElectionAction(
         "Eine Wahlversammlung ist nur bei höchstens 20 Wahlberechtigten möglich (§ 62 Abs. 2 LPVG BW).",
     };
   }
+  const letzterWahltag =
+    data.verfahren === "regulaer" &&
+    data.letzterWahltag &&
+    data.letzterWahltag !== data.wahltag
+      ? data.letzterWahltag
+      : null;
+  const fehlerWahltage = pruefeLetzterWahltag(data.wahltag, letzterWahltag);
+  if (fehlerWahltage) return { error: fehlerWahltage };
   if (await getActiveElection()) {
     return {
       error:
@@ -83,6 +93,7 @@ export async function createElectionAction(
       dienststelle: data.dienststelle,
       verfahren: data.verfahren,
       wahltag: toDbDate(data.wahltag),
+      letzterWahltag: letzterWahltag ? toDbDate(letzterWahltag) : null,
       amtszeitEnde: data.amtszeitEnde ? toDbDate(data.amtszeitEnde) : null,
       wahlberechtigteSchaetzung: data.wahlberechtigte,
       createdBy: session.user.id,
@@ -111,6 +122,7 @@ export async function createElectionAction(
       "dienststelle",
       "verfahren",
       "wahltag",
+      "letzterWahltag",
       "amtszeitEnde",
       "wahlberechtigteSchaetzung",
     ],

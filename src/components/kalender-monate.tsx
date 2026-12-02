@@ -49,13 +49,33 @@ export function KalenderMonate({
   wahltag,
   wahltagLabel,
   heute,
+  letzterWahltag,
+  zeitraeume = [],
 }: {
   termine: readonly KalenderTermin[];
   wahltag: IsoDate;
   wahltagLabel: string;
   heute: IsoDate;
+  /** Letzter Tag der Stimmabgabe bei mehrtägiger Wahl */
+  letzterWahltag?: IsoDate | null;
+  /** Abwesenheitszeiträume (Urlaub, Berufsschule …) – werden schraffiert */
+  zeitraeume?: readonly { von: IsoDate; bis: IsoDate; bezeichnung: string }[];
 }) {
-  const daten = [wahltag, ...termine.map((t) => t.iso)].sort();
+  const wahlTage = new Set<IsoDate>([wahltag]);
+  if (letzterWahltag)
+    for (
+      let d = new Date(`${wahltag}T00:00:00Z`);
+      d.toISOString().slice(0, 10) <= letzterWahltag;
+      d = new Date(d.getTime() + 86_400_000)
+    )
+      wahlTage.add(d.toISOString().slice(0, 10));
+  const abwesend = (tag: IsoDate) =>
+    zeitraeume.find((z) => tag >= z.von && tag <= z.bis)?.bezeichnung;
+  const daten = [
+    wahltag,
+    ...(letzterWahltag ? [letzterWahltag] : []),
+    ...termine.map((t) => t.iso),
+  ].sort();
   const von = daten[0]!;
   const bis = daten[daten.length - 1]!;
   const monate = monatsRaster(von, bis);
@@ -123,16 +143,18 @@ export function KalenderMonate({
                         {woche.map((tag, ti) => {
                           if (!tag) return <td key={ti} />;
                           const tagesTermine = proTag.get(tag) ?? [];
-                          const istWahltag = tag === wahltag;
+                          const istWahltag = wahlTage.has(tag);
                           const art = artDesTages(
                             tagesTermine,
                             istWahltag,
                             heute,
                           );
                           const feiertag = feiertage.get(tag);
+                          const abwesenheit = abwesend(tag);
                           const frei = !isWorkday(tag);
                           const titel = [
                             feiertag,
+                            abwesenheit,
                             istWahltag ? wahltagLabel : null,
                             ...tagesTermine.map(
                               (t) =>
@@ -150,6 +172,9 @@ export function KalenderMonate({
                                 ? "bg-muted/60 text-muted-foreground"
                                 : "text-foreground",
                             feiertag && !art && "italic",
+                            abwesenheit &&
+                              !art &&
+                              "bg-[repeating-linear-gradient(135deg,transparent_0_3px,var(--color-border)_3px_5px)]",
                             tag === heute &&
                               "ring-2 ring-destructive ring-offset-1 ring-offset-card",
                           );

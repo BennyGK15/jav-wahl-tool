@@ -143,6 +143,8 @@ model Election {
   dienststelle       String         @db.VarChar(255)
   verfahren          Verfahren      @default(regulaer)
   wahltag            DateTime       @db.Date
+  /// Letzter Tag der Stimmabgabe, wenn die Wahl über mehrere (höchstens vier aufeinanderfolgende) Tage geht (§ 3 Satz 3 LPVGWO); null = eintägig
+  letzterWahltag     DateTime?      @map("letzter_wahltag") @db.Date
   wahlausschreibenAm DateTime?      @map("wahlausschreiben_am") @db.Date
   /// Ende der Amtszeit der bisherigen JAV; fehlt bei der ersten Wahl.
   amtszeitEnde       DateTime?      @map("amtszeit_ende") @db.Date
@@ -207,6 +209,8 @@ model Voter {
   briefwahlBeantragtAm DateTime?   @map("briefwahl_beantragt_am") @db.DateTime(3)
   briefwahlVersandtAm  DateTime?   @map("briefwahl_versandt_am") @db.DateTime(3)
   briefwahlEingangAm   DateTime?   @map("briefwahl_eingang_am") @db.DateTime(3)
+  /// Postanschrift für den Versand der Briefwahlunterlagen – verschlüsselt (JSON), nur bei Briefwahl; wird bei Rücknahme des Antrags gelöscht
+  anschriftEnc         String?     @map("anschrift_enc") @db.Text
   createdAt            DateTime    @default(now()) @map("created_at") @db.DateTime(3)
 
   election    Election              @relation(fields: [electionId], references: [id], onDelete: Cascade)
@@ -390,6 +394,8 @@ model Result {
   stimmenUngueltig     Int?      @map("stimmen_ungueltig")
   festgestelltAm       DateTime? @map("festgestellt_am") @db.DateTime(3)
   festgestelltVon      String?   @map("festgestellt_von") @db.VarChar(64)
+  /// Tag der Bekanntgabe (Aushang) des Ergebnisses – Beginn der Anfechtungsfrist (§ 21 LPVG) und des Aushangs (§ 31 LPVGWO); null = Tag der Feststellung
+  bekanntgegebenAm     DateTime? @map("bekanntgegeben_am") @db.Date
   /// Ergebnis von Losentscheiden: Ids in gezogener Reihenfolge (vorne = gewinnt)
   losReihenfolge       Json?     @map("los_reihenfolge")
   /// Besondere Vorkommnisse für die Wahlniederschrift

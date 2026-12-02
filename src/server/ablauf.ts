@@ -10,6 +10,7 @@ type ElectionLike = {
   id: string;
   verfahren: "regulaer" | "wahlversammlung";
   wahltag: Date;
+  letzterWahltag?: Date | null;
   nachfristBekanntgemachtAm: Date | null;
 };
 
@@ -39,6 +40,9 @@ export async function loadAblauf(
       erledigt: Boolean(d.erledigtAm),
     })),
     wahltag: fromDbDate(election.wahltag),
+    letzterWahltag: election.letzterWahltag
+      ? fromDbDate(election.letzterWahltag)
+      : null,
     ergebnisFestgestellt: Boolean(result?.festgestelltAm),
     heute: todayBerlin(),
   });

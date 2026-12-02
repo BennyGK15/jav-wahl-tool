@@ -10,7 +10,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { formatBerlinDateTime } from "@/lib/dates";
+import {
+  formatBerlinDateTime,
+  fromDbDate,
+  toBerlinLocal,
+  todayBerlin,
+} from "@/lib/dates";
+import { formatIsoDate } from "@/lib/utils";
 import { prisma } from "@/lib/prisma";
 import { hasPermission } from "@/lib/rbac";
 import { requireSession } from "@/lib/session";
@@ -21,6 +27,7 @@ import {
 } from "./actions";
 import {
   AuszaehlungForm,
+  BekanntgabeForm,
   FeststellenForm,
   LosForm,
   type StimmenFeld,
@@ -149,6 +156,42 @@ export default async function ErgebnisPage({
           </Button>
         </div>
       </div>
+
+      {festgestellt && result?.festgestelltAm && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Bekanntgabe des Ergebnisses
+            </CardTitle>
+            <CardDescription>
+              Ab dem Tag des Aushangs laufen der zweiwöchige Aushang (§ 31
+              LPVGWO) und die Anfechtungsfrist von zwölf Arbeitstagen (§ 21
+              LPVG). Solange hier nichts eingetragen ist, rechnet der
+              Wahlkalender ab dem Tag der Feststellung.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {canFinalize ? (
+              <BekanntgabeForm
+                electionId={id}
+                defaultValue={
+                  result.bekanntgegebenAm
+                    ? fromDbDate(result.bekanntgegebenAm)
+                    : todayBerlin()
+                }
+                min={toBerlinLocal(result.festgestelltAm).slice(0, 10)}
+                max={todayBerlin()}
+              />
+            ) : (
+              <p className="text-sm">
+                {result.bekanntgegebenAm
+                  ? `Ausgehängt am ${formatIsoDate(fromDbDate(result.bekanntgegebenAm))}.`
+                  : "Tag des Aushangs noch nicht eingetragen."}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {!d.wahlverfahren && (
         <p

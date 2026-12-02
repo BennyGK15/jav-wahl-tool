@@ -12,7 +12,7 @@ import { fromDbDate, todayBerlin } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { hasPermission } from "@/lib/rbac";
 import { requireSession } from "@/lib/session";
-import { formatIsoDate } from "@/lib/utils";
+import { formatWahltage, wahltage } from "@/lib/planung";
 import { VoteList, type VoteRow } from "./vote-list";
 
 export const metadata = { title: "Wahltag" };
@@ -51,6 +51,8 @@ export default async function WahltagPage({
       briefwahlBeantragtAm: true,
       briefwahlVersandtAm: true,
       briefwahlEingangAm: true,
+      // nur zur Anzeige „Anschrift fehlt“ – entschlüsselt wird hier nichts
+      anschriftEnc: true,
     },
   });
 
@@ -64,6 +66,7 @@ export default async function WahltagPage({
     briefBeantragt: Boolean(v.briefwahlBeantragtAm),
     briefVersandt: Boolean(v.briefwahlVersandtAm),
     briefEingegangen: Boolean(v.briefwahlEingangAm),
+    briefAnschrift: Boolean(v.anschriftEnc),
   }));
 
   const gesamt = rows.length;
@@ -74,7 +77,11 @@ export default async function WahltagPage({
   ).length;
   const beteiligung = gesamt ? Math.round((gewaehlt / gesamt) * 1000) / 10 : 0;
   const wahltag = fromDbDate(election.wahltag);
+  const letzter = election.letzterWahltag
+    ? fromDbDate(election.letzterWahltag)
+    : null;
   const heute = todayBerlin();
+  const heuteWahltag = wahltage(wahltag, letzter).includes(heute);
 
   return (
     <div className="grid gap-6">
@@ -93,26 +100,40 @@ export default async function WahltagPage({
             </Button>
             {canCorrect && (
               <Button asChild size="sm" variant="outline">
+                <Link href={`/wahl/${id}/wahltag/briefwahl/anschriften`}>
+                  Anschriften für Briefwahl
+                </Link>
+              </Button>
+            )}
+            {canCorrect && (
+              <Button asChild size="sm" variant="outline">
                 <Link href={`/wahl/${id}/wahltag/briefwahl`}>
                   Briefwahlunterlagen drucken
+                </Link>
+              </Button>
+            )}
+            {canCorrect && (
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/wahl/${id}/wahltag/briefwahl/umschlaege`}>
+                  Umschläge drucken
                 </Link>
               </Button>
             )}
           </div>
         </div>
         <p className="text-muted-foreground">
-          {election.dienststelle} · {formatIsoDate(wahltag)}
+          {election.dienststelle} · {formatWahltage(wahltag, letzter)}
         </p>
       </div>
 
-      {heute !== wahltag && (
+      {!heuteWahltag && (
         <p
           role="note"
           className="rounded-md border border-l-4 border-l-foreground border-y-0 border-r-0 bg-highlight p-3 text-sm text-foreground"
         >
-          Heute ist nicht der Wahltag. Stimmabgaben an der Urne bitte nur am
-          Wahltag vermerken; Briefwahl-Anträge und -Versand können vorher
-          erfasst werden.
+          Heute ist kein Wahltag. Stimmabgaben an der Urne bitte nur am Wahltag
+          vermerken; Briefwahl-Anträge und -Versand können vorher erfasst
+          werden.
         </p>
       )}
 
@@ -152,7 +173,15 @@ export default async function WahltagPage({
 
       <Card>
         <CardContent className="pt-6">
-          <VoteList rows={rows} canCorrect={canCorrect} />
+          <VoteList
+            rows={rows}
+            canCorrect={canCorrect}
+            anschriftenHref={
+              canCorrect
+                ? `/wahl/${id}/wahltag/briefwahl/anschriften`
+                : undefined
+            }
+          />
         </CardContent>
       </Card>
     </div>

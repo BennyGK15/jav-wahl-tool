@@ -110,7 +110,7 @@ function Verzeichnis({ a }: Readonly<{ a: DatenschutzAngaben }>) {
           ],
           [
             "Datenkategorien",
-            "Wählerverzeichnis (lfd. Nr., Name, Vorname, Amts-/Funktionsbezeichnung bzw. Ausbildungsberuf, Organisationseinheit, Geschlecht, Geburtsdatum, Ausbildung und Ausbildungsende, Wahlberechtigung, Wählbarkeit); Stimmabgabevermerk und Briefwahlstatus; Einsprüche; Wahlvorschläge mit Bewerbern und Unterzeichnenden; Ergebnis; Wahlvorstand; Benutzerkonten, Sitzungen und Audit-Log. Keine besonderen Kategorien nach Art. 9 DSGVO; das Wahlverhalten wird nicht gespeichert.",
+            "Wählerverzeichnis (lfd. Nr., Name, Vorname, Amts-/Funktionsbezeichnung bzw. Ausbildungsberuf, Organisationseinheit, Geschlecht, Geburtsdatum, Ausbildung und Ausbildungsende, Wahlberechtigung, Wählbarkeit); Stimmabgabevermerk und Briefwahlstatus; Postanschrift nur bei Briefwahl (für den Versand der Unterlagen); Einsprüche; Wahlvorschläge mit Bewerbern und Unterzeichnenden; Ergebnis; Wahlvorstand; Benutzerkonten, Sitzungen und Audit-Log. Keine besonderen Kategorien nach Art. 9 DSGVO; das Wahlverhalten wird nicht gespeichert.",
           ],
           [
             "Empfänger",
@@ -160,7 +160,7 @@ const TOM_ZEILEN: [string, string, string][] = [
   ],
   [
     "Vertraulichkeit",
-    "Geburtsdatum, Ausbildungsende sowie Inhalt und Begründung von Einsprüchen verschlüsselt (AES-256-GCM, an den Datensatz gebunden); Schlüssel getrennt von der Datenbank",
+    "Geburtsdatum, Ausbildungsende, Postanschrift (Briefwahl) sowie Inhalt und Begründung von Einsprüchen verschlüsselt (AES-256-GCM, an den Datensatz gebunden); Schlüssel getrennt von der Datenbank",
     "Schlüssel sicher und getrennt von der Datensicherung aufbewahren",
   ],
   [
@@ -175,7 +175,7 @@ const TOM_ZEILEN: [string, string, string][] = [
   ],
   [
     "Datenminimierung, Speicherbegrenzung",
-    "Nur Daten, die die Wahlordnung verlangt; Auslage ohne Geburtsdatum; Unterzeichnende nie veröffentlicht; Löschkonzept mit Löschsperre während der Wahl und bei Anfechtung; automatische Bereinigung von Sitzungen und Audit-Log; Löschung entfernt alle Daten einer Wahl vollständig",
+    "Nur Daten, die die Wahlordnung verlangt; Auslage ohne Geburtsdatum; Postanschrift nur bei Briefwahlantrag, gelöscht bei Rücknahme des Antrags; Unterzeichnende nie veröffentlicht; Löschkonzept mit Löschsperre während der Wahl und bei Anfechtung; automatische Bereinigung von Sitzungen und Audit-Log; Löschung entfernt alle Daten einer Wahl vollständig",
     "Papierunterlagen sicher verwahren und fristgerecht vernichten",
   ],
   [

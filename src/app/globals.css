@@ -336,3 +336,59 @@
     box-shadow: 0 0 0 4px transparent;
   }
 }
+
+/*
+ * Fensterbriefe nach DIN 5008 (Briefwahlunterlagen): eigene Druckseite ohne Ränder, damit Anschriftfeld,
+ * Faltmarken und Lochmarke millimetergenau sitzen. Jedes Blatt ist genau A4 groß.
+ */
+@page fensterbrief {
+  size: A4;
+  margin: 0;
+}
+
+@layer components {
+  .fensterbrief-blatt {
+    page: fensterbrief;
+    position: relative;
+    width: 210mm;
+    height: 297mm;
+    overflow: hidden;
+    box-sizing: border-box;
+    background: #fff;
+    color: #000;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .fensterbrief-blatt:last-child {
+    break-after: auto;
+  }
+  @media screen {
+    .fensterbrief-blatt {
+      margin: 0 auto 2rem;
+      border: 1px solid var(--border);
+    }
+  }
+}
+
+/* Vordrucke für Umschläge (Stimmzettel- und Wahlbriefumschlag): je Umschlag bzw. Aufkleberbogen eine Seite */
+@layer components {
+  .umschlag-blatt {
+    width: fit-content;
+    overflow: hidden;
+    background: #fff;
+    color: #000;
+    break-after: page;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .umschlag-blatt:last-child {
+    break-after: auto;
+  }
+  @media screen {
+    .umschlag-blatt {
+      margin: 0 auto 1.5rem;
+      border: 1px solid var(--border);
+    }
+  }
+}

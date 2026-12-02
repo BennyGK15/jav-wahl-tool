@@ -9,8 +9,12 @@ import { istVerschiebbar } from "@/lib/fristen/spielraum";
 import { hasPermission } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requirePermission } from "@/lib/session";
+import { dienstschlussAm } from "@/lib/planung";
 import { parseAngaben } from "@/lib/wahlausschreiben";
-import { recalculateDeadlines } from "@/server/elections";
+import {
+  recalculateDeadlines,
+  uhrzeitenAufDienstschluss,
+} from "@/server/elections";
 import { ladeKalender } from "@/server/kalender";
 
 const id = z.uuid();
@@ -103,16 +107,17 @@ export async function terminAendernAction(
   // Uhrzeit: Fristen enden nicht vor Dienstschluss der Mehrheit (§ 55 Abs. 2 Satz 2 LPVGWO)
   const uhrzeitGeaendert =
     uhrzeit !== undefined && (uhrzeit || null) !== deadline.uhrzeit;
-  if (uhrzeitGeaendert && uhrzeit) {
-    if (!FRISTENDEN_MIT_UHRZEIT.includes(key))
-      return { error: "Für diesen Termin gibt es keine Uhrzeit." };
-    if (angaben.dienstschluss && uhrzeit < angaben.dienstschluss)
-      return {
-        error: `Ein Fristende darf nicht vor dem Dienstschluss der Mehrheit (${angaben.dienstschluss} Uhr) liegen (§ 55 Abs. 2 Satz 2 LPVGWO).`,
-      };
-  }
-
   const aktuell = deadline.datum.toISOString().slice(0, 10);
+  // Maßgeblich ist der Dienstschluss an dem Tag, an dem die Frist endet (z. B. freitags früher)
+  const ds = dienstschlussAm(angaben, datum ?? aktuell);
+  const uhrzeitNeu = uhrzeit !== undefined ? uhrzeit || null : deadline.uhrzeit;
+  if (uhrzeitGeaendert && uhrzeit && !FRISTENDEN_MIT_UHRZEIT.includes(key))
+    return { error: "Für diesen Termin gibt es keine Uhrzeit." };
+  if (uhrzeitNeu && ds && uhrzeitNeu < ds)
+    return {
+      error: `Ein Fristende darf an diesem Tag nicht vor dem Dienstschluss der Mehrheit (${ds} Uhr) liegen (§ 55 Abs. 2 LPVGWO).`,
+    };
+
   const datumGeaendert = datum !== undefined && datum !== aktuell;
   let hinweise: string[] = [];
   if (datumGeaendert) {
@@ -213,69 +218,101 @@ export async function terminZuruecksetzenAction(
   refresh(deadline.electionId);
 }
 
-/** Dienstschluss speichern und bei Fristenden ohne Uhrzeit eintragen. */
-export async function setDienstschlussAction(
+const zeitraumSchema = z
+  .object({
+    von: isoDate,
+    bis: isoDate,
+    bezeichnung: z
+      .string()
+      .trim()
+      .min(1, "Bitte jeden Zeitraum benennen (z. B. „Weihnachtsurlaub“)")
+      .max(80),
+  })
+  .refine((z) => z.bis >= z.von, "Ein Zeitraum endet vor seinem Beginn.");
+
+/**
+ * Planungsangaben speichern: Dienstschluss der Mehrheit (allgemein und freitags, § 55 Abs. 2 LPVGWO) und
+ * Zeiträume, in denen viele Wahlberechtigte abwesend sind. Uhrzeiten offener Fristenden werden angepasst,
+ * soweit sie dem bisherigen Dienstschluss entsprachen oder jetzt zu früh wären.
+ */
+export async function savePlanungAction(
+  _prev: TerminState,
   formData: FormData,
-): Promise<void> {
-  const session = await requirePermission("election.manage");
-  const electionId = id.parse(formData.get("electionId"));
-  const dienstschluss = z
-    .string()
-    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
-    .parse(formData.get("dienstschluss"));
-  const election = await prisma.election.findUniqueOrThrow({
-    where: { id: electionId },
-  });
-  await prisma.$transaction([
-    prisma.election.update({
-      where: { id: electionId },
-      data: {
-        wahlausschreibenAngaben: {
-          ...parseAngaben(election.wahlausschreibenAngaben),
-          dienstschluss,
-        },
-      },
-    }),
-    prisma.deadline.updateMany({
-      where: {
-        electionId,
-        ruleKey: { in: [...FRISTENDEN_MIT_UHRZEIT] },
-        uhrzeit: null,
-      },
-      data: { uhrzeit: dienstschluss },
-    }),
+): Promise<TerminState> {
+  let session;
+  try {
+    session = await requirePermission("election.manage");
+  } catch (e) {
+    if (e instanceof ForbiddenError)
+      return { error: "Nur der Vorsitz kann die Planung ändern." };
+    throw e;
+  }
+  const electionId = id.safeParse(formData.get("electionId"));
+  if (!electionId.success) return { error: "Wahl nicht gefunden." };
+  const zeit = z.union([
+    z.literal(""),
+    z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Uhrzeit ungültig"),
   ]);
+  const ds = zeit.safeParse(formData.get("dienstschluss") ?? "");
+  const dsFr = zeit.safeParse(formData.get("dienstschlussFreitag") ?? "");
+  if (!ds.success || !dsFr.success) return { error: "Uhrzeit ungültig." };
+  if (!ds.data) return { error: "Bitte den Dienstschluss angeben." };
+
+  const von = formData.getAll("von").map(String);
+  const bis = formData.getAll("bis").map(String);
+  const bez = formData.getAll("bezeichnung").map(String);
+  const zeilen = von
+    .map((v, i) => ({ von: v, bis: bis[i] ?? "", bezeichnung: bez[i] ?? "" }))
+    .filter((z) => z.von || z.bis || z.bezeichnung.trim());
+  const zeitraeume = z.array(zeitraumSchema).max(12).safeParse(zeilen);
+  if (!zeitraeume.success)
+    return {
+      error:
+        zeitraeume.error.issues[0]?.message ??
+        "Bitte Beginn, Ende und Bezeichnung jedes Zeitraums angeben.",
+    };
+
+  const election = await prisma.election.findUniqueOrThrow({
+    where: { id: electionId.data },
+  });
+  const vorher = parseAngaben(election.wahlausschreibenAngaben);
+  const angaben = {
+    ...vorher,
+    dienstschluss: ds.data,
+    dienstschlussFreitag: dsFr.data || undefined,
+    abwesenheiten: zeitraeume.data.length ? zeitraeume.data : undefined,
+  };
+  await prisma.election.update({
+    where: { id: election.id },
+    data: { wahlausschreibenAngaben: angaben },
+  });
+  await uhrzeitenAufDienstschluss(election.id, { alle: false, vorher });
   await writeAudit({
     userId: session.user.id,
-    action: "election.dienstschluss",
+    action: "election.planung",
     objectType: "election",
-    objectId: electionId,
-    fields: ["dienstschluss"],
+    objectId: election.id,
+    fields: ["dienstschluss", "dienstschlussFreitag", "abwesenheiten"],
   });
-  revalidatePath(`/wahl/${electionId}`);
+  refresh(election.id);
+  return { ok: true, message: "Gespeichert." };
 }
 
-/** Dienstschluss bei ALLEN offenen Fristenden mit Uhrzeit eintragen (überschreibt abweichende Uhrzeiten). */
+/** Vorgeschlagenes Erlassdatum des Wahlausschreibens übernehmen (gleiche Prüfung wie „Termin ändern“). */
+export async function erlassVorschlagUebernehmenAction(
+  formData: FormData,
+): Promise<void> {
+  const r = await terminAendernAction({}, formData);
+  if (r.error) throw new Error(r.error);
+}
+
+/** Dienstschluss des jeweiligen Tages bei ALLEN offenen Fristenden eintragen (überschreibt abweichende Uhrzeiten). */
 export async function applyDienstschlussAllAction(
   formData: FormData,
 ): Promise<void> {
   const session = await requirePermission("deadlines.edit");
   const electionId = id.parse(formData.get("electionId"));
-  const election = await prisma.election.findUniqueOrThrow({
-    where: { id: electionId },
-  });
-  const dienstschluss = parseAngaben(
-    election.wahlausschreibenAngaben,
-  ).dienstschluss;
-  if (!dienstschluss) throw new Error("Kein Dienstschluss festgelegt");
-  await prisma.deadline.updateMany({
-    where: {
-      electionId,
-      ruleKey: { in: [...FRISTENDEN_MIT_UHRZEIT] },
-      erledigtAm: null,
-    },
-    data: { uhrzeit: dienstschluss },
-  });
+  await uhrzeitenAufDienstschluss(electionId, { alle: true });
   await writeAudit({
     userId: session.user.id,
     action: "deadline.time",

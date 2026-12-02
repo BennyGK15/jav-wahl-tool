@@ -2,11 +2,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   Archive,
-  CalendarDays,
-  Calculator,
   Check,
-  Clock,
-  ListChecks,
   ScrollText,
   ShieldCheck,
   UserCog,
@@ -373,100 +369,75 @@ export default async function Dashboard() {
             </div>
           </section>
 
-          <section aria-labelledby="ablauf-titel">
-            <h2 id="ablauf-titel" className="mb-4 text-2xl">
+          <nav aria-labelledby="ablauf-titel">
+            <h2 id="ablauf-titel" className="sr-only">
               Ablauf der Wahl
             </h2>
-            <ol
-              className={cn(
-                "grid gap-3 sm:grid-cols-2",
-                ablauf.phasen.length === 5
-                  ? "xl:grid-cols-5"
-                  : "xl:grid-cols-4",
-              )}
-            >
+            <ol className="flex flex-wrap gap-2">
               {ablauf.phasen.map((p, i) => {
-                const seiten = p.seiten.filter((s) => darfSeite(role, s));
-                return (
-                  <li
-                    key={p.key}
-                    className={cn(
-                      "flex flex-col gap-3 rounded-sm border bg-card p-5",
-                      p.status === "aktuell" &&
-                        "border-foreground border-t-[6px] border-t-brand-yellow",
-                      p.status === "erledigt" && "opacity-75",
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      <span
-                        aria-hidden
-                        className={cn(
-                          "flex size-7 items-center justify-center rounded-full text-sm font-bold",
-                          p.status === "erledigt" &&
-                            "bg-foreground text-background",
-                          p.status === "aktuell" &&
-                            "bg-brand-yellow text-brand-ink ring-2 ring-brand-ink",
-                          p.status === "offen" &&
-                            "border border-muted-foreground/60 text-muted-foreground",
-                        )}
-                      >
-                        {p.status === "erledigt" ? (
-                          <Check className="size-4" />
-                        ) : (
-                          i + 1
-                        )}
-                      </span>
-                      <h3 className="text-lg leading-tight font-bold">
-                        {p.label}
-                      </h3>
-                    </div>
-                    <p className="text-xs font-semibold text-muted-foreground">
+                const ziel = p.seiten.find(
+                  (s) =>
+                    darfSeite(role, s) &&
+                    !gesperrtHinweis(s, ablauf.verfuegbar),
+                );
+                const inhalt = (
+                  <>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "flex size-6 items-center justify-center rounded-full text-xs font-bold",
+                        p.status === "erledigt" &&
+                          "bg-foreground text-background",
+                        p.status === "aktuell" &&
+                          "bg-brand-yellow text-brand-ink ring-2 ring-brand-ink",
+                        p.status === "offen" &&
+                          "border border-muted-foreground/60 text-muted-foreground",
+                      )}
+                    >
+                      {p.status === "erledigt" ? (
+                        <Check className="size-3.5" />
+                      ) : (
+                        i + 1
+                      )}
+                    </span>
+                    <span className="font-semibold">{p.label}</span>
+                    <span className="text-xs text-muted-foreground">
                       {p.status === "erledigt"
                         ? "erledigt"
                         : p.status === "aktuell"
-                          ? `aktuelle Phase · ${p.offen} offen`
+                          ? `aktuell · ${p.offen} offen`
                           : p.offen > 0
-                            ? `${p.offen} ${p.offen === 1 ? "Schritt" : "Schritte"}`
-                            : "noch nicht dran"}
-                    </p>
-                    <p className="text-sm text-muted-foreground">{p.kurz}</p>
-                    {seiten.length > 0 && (
-                      <ul className="mt-auto grid gap-1 pt-2 text-sm">
-                        {seiten.map((s) => {
-                          const gesperrt = gesperrtHinweis(
-                            s,
-                            ablauf.verfuegbar,
-                          );
-                          return (
-                            <li key={s.pfad}>
-                              {gesperrt ? (
-                                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                                  <Clock aria-hidden className="size-3.5" />
-                                  {s.label}{" "}
-                                  <span className="text-xs">({gesperrt})</span>
-                                </span>
-                              ) : (
-                                <Link
-                                  href={seiteHref(base, s.pfad)}
-                                  className="inline-flex items-center gap-1.5 font-semibold no-underline hover:underline"
-                                >
-                                  <ArrowRight
-                                    aria-hidden
-                                    className="size-3.5"
-                                  />
-                                  {s.label}
-                                </Link>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
+                            ? `${p.offen} offen`
+                            : ""}
+                    </span>
+                  </>
+                );
+                return (
+                  <li key={p.key}>
+                    {ziel ? (
+                      <Link
+                        href={seiteHref(base, ziel.pfad)}
+                        title={p.kurz}
+                        aria-current={
+                          p.status === "aktuell" ? "step" : undefined
+                        }
+                        className={cn(
+                          "inline-flex items-center gap-2 rounded-sm border bg-card px-3 py-2 text-sm no-underline hover:border-foreground",
+                          p.status === "aktuell" && "border-foreground",
+                        )}
+                      >
+                        {inhalt}
+                      </Link>
+                    ) : (
+                      <span className="inline-flex items-center gap-2 rounded-sm border bg-card px-3 py-2 text-sm">
+                        {inhalt}
+                      </span>
                     )}
                   </li>
                 );
               })}
             </ol>
-          </section>
+          </nav>
         </>
       ) : can("deadlines.read") ? (
         <section className="grid gap-4 rounded-sm border bg-card p-6 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -522,29 +493,6 @@ export default async function Dashboard() {
               />
             )}
           </div>
-        </section>
-      )}
-
-      {election && !einrichtung && (
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          <Tile
-            href={base}
-            icon={CalendarDays}
-            title="Wahlkalender"
-            text="Alle Termine mit Uhrzeit, Erledigt-Status und Warnungen."
-          />
-          <Tile
-            href={`${base}/checklisten`}
-            icon={ListChecks}
-            title="Checklisten"
-            text="Schritte aus der Arbeitsunterlage abhaken."
-          />
-          <Tile
-            href="/fristen"
-            icon={Calculator}
-            title="Fristenrechner"
-            text="Unverbindliche Vorschau für beliebige Wahltage."
-          />
         </section>
       )}
     </div>

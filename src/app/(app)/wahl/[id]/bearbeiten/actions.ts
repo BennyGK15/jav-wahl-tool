@@ -9,6 +9,7 @@ import { verfahrensauskunft } from "@/lib/jav";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requirePermission } from "@/lib/session";
 import { spaetesterErlass } from "@/lib/fristen";
+import { pruefeLetzterWahltag } from "@/lib/planung";
 import { loadRules, recalculateDeadlines } from "@/server/elections";
 import { VERSAMMLUNG_KENNWORT } from "@/server/ergebnis";
 import { recomputeEligibility } from "@/server/voters";
@@ -26,6 +27,10 @@ const schema = z.object({
   wahlberechtigte: z.coerce.number().int().min(0).max(100_000),
   verfahren: z.enum(["regulaer", "wahlversammlung"]),
   wahltag: isoDate,
+  letzterWahltag: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    isoDate.optional(),
+  ),
   amtszeitEnde: z.preprocess(
     (v) => (v === "" || v == null ? undefined : v),
     isoDate.optional(),
@@ -93,7 +98,18 @@ export async function updateElectionAction(
     }
   }
 
-  const wahltagGeaendert = fromDbDate(election.wahltag) !== d.wahltag;
+  const letzterWahltag =
+    d.verfahren === "regulaer" &&
+    d.letzterWahltag &&
+    d.letzterWahltag !== d.wahltag
+      ? d.letzterWahltag
+      : null;
+  const fehlerWahltage = pruefeLetzterWahltag(d.wahltag, letzterWahltag);
+  if (fehlerWahltage) return { error: fehlerWahltage };
+  const wahltagGeaendert =
+    fromDbDate(election.wahltag) !== d.wahltag ||
+    (election.letzterWahltag ? fromDbDate(election.letzterWahltag) : null) !==
+      letzterWahltag;
   let erlassBehalten = true;
   if (wahltagGeaendert && d.verfahren === "regulaer") {
     // Der Wahltag steht im Wahlausschreiben (§ 9 Abs. 2 LPVGWO). Nach dem Erlass dürfen nur offenbare
@@ -123,6 +139,7 @@ export async function updateElectionAction(
       dienststelle: d.dienststelle,
       verfahren: d.verfahren,
       wahltag: toDbDate(d.wahltag),
+      letzterWahltag: letzterWahltag ? toDbDate(letzterWahltag) : null,
       amtszeitEnde: d.amtszeitEnde ? toDbDate(d.amtszeitEnde) : null,
       wahlberechtigteSchaetzung: d.wahlberechtigte,
       // Ein geplantes Erlassdatum, das zum neuen Wahltag zu spät wäre, wird verworfen
@@ -154,6 +171,7 @@ export async function updateElectionAction(
       "dienststelle",
       "verfahren",
       "wahltag",
+      "letzterWahltag",
       "amtszeitEnde",
       "wahlberechtigteSchaetzung",
       ...(neuGeprueft ? [`neu_geprueft:${neuGeprueft}`] : []),

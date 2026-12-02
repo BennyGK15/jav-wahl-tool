@@ -1,4 +1,5 @@
 import "server-only";
+import { formatWahltage, letzterTag } from "@/lib/planung";
 import { createHash } from "node:crypto";
 import { fromDbDate } from "@/lib/dates";
 import { verfahrensauskunft } from "@/lib/jav";
@@ -98,7 +99,10 @@ export async function buildWahlausschreiben(
       : null,
     mitglieder,
     mitgliederQuelle: counts.wahlberechtigt > 0 ? "verzeichnis" : "schaetzung",
-    wahltag: formatIsoDate(wahltag),
+    wahltag: formatWahltage(
+      wahltag,
+      election.letzterWahltag ? fromDbDate(election.letzterWahltag) : null,
+    ),
     wahlzeit:
       a.wahlzeitVon && a.wahlzeitBis
         ? `${a.wahlzeitVon} bis ${a.wahlzeitBis} Uhr`
@@ -122,7 +126,7 @@ export async function buildWahlausschreiben(
     bekanntmachungsort: a.bekanntmachungsort || null,
     auszaehlung:
       a.auszaehlungZeit && a.auszaehlungOrt
-        ? `${formatIsoDate(wahltag)}, ${a.auszaehlungZeit} Uhr, ${a.auszaehlungOrt}`
+        ? `${formatIsoDate(letzterTag(wahltag, election.letzterWahltag ? fromDbDate(election.letzterWahltag) : null))}, ${a.auszaehlungZeit} Uhr, ${a.auszaehlungOrt}`
         : null,
     briefwahlHinweis: a.briefwahlHinweis || null,
     geschlechterHinweis: mitglieder >= 3,

@@ -53,21 +53,27 @@ export default async function AppLayout({
       ? [{ href: `${base}/einrichtung`, label: "Wahl einrichten" }]
       : []
     : election
+      ? [{ href: base, label: "Wahlkalender", exact: true }]
+      : [];
+  // Werkzeuge, die durch alle Phasen gebraucht werden – im Menü „Mehr“ statt als eigene Reiter
+  const werkzeuge: NavLink[] =
+    election && !einrichtung
       ? [
-          { href: base, label: "Wahlkalender", exact: true },
           { href: `${base}/aushaenge`, label: "Aushänge" },
           { href: `${base}/checklisten`, label: "Checklisten" },
           ...(can("voters.edit")
-            ? [{ href: `${base}/sitzung`, label: "Sitzungen" }]
+            ? [
+                {
+                  href: `${base}/sitzung`,
+                  label: "Sitzungen des Wahlvorstands",
+                },
+              ]
             : []),
         ]
       : [];
   const verwaltung: NavLink[] = [];
-  if (can("deadlines.read"))
-    verwaltung.push(
-      { href: "/fristen", label: "Fristenrechner", exact: true },
-      { href: "/fristen/regeln", label: "Fristregeln" },
-    );
+  if (can("rules.verify"))
+    verwaltung.push({ href: "/fristen/regeln", label: "Fristregeln" });
   if (can("retention.execute"))
     verwaltung.push({
       href: "/aufbewahrung",
@@ -121,7 +127,10 @@ export default async function AppLayout({
               start={{ href: "/", label: "Übersicht" }}
               phasen={phasen}
               extras={extras}
-              verwaltung={verwaltung}
+              mehr={[
+                { titel: "Werkzeuge", links: werkzeuge },
+                { titel: "Verwaltung", links: verwaltung },
+              ].filter((g) => g.links.length > 0)}
             />
           </div>
         </div>

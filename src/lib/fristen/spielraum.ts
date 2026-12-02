@@ -148,6 +148,8 @@ export interface Rahmen {
 
 export interface RahmenKontext {
   wahltag: IsoDate;
+  /** Letzter Tag der Stimmabgabe bei mehrtägiger Wahl (§ 3 LPVGWO) */
+  letzterWahltag?: IsoDate | null;
   /** Gesetzlicher Termin je Regel (berechnet, ohne manuelle Änderungen) */
   gesetzlich: Readonly<Record<string, IsoDate>>;
   /** Tatsächlich geplanter Termin je Regel (mit manuellen Änderungen) */
@@ -219,8 +221,12 @@ export function terminRahmen(key: string, ctx: RahmenKontext): Rahmen {
         gruende.push("erst wenn die Einspruchsfrist abgelaufen ist");
       break;
     case "konstituierende_sitzung":
-      fruehestens = nachTag(ctx.wahltag);
-      gruende.push("nach dem Wahltag");
+      fruehestens = nachTag(
+        ctx.letzterWahltag && ctx.letzterWahltag > ctx.wahltag
+          ? ctx.letzterWahltag
+          : ctx.wahltag,
+      );
+      gruende.push("nach dem (letzten) Wahltag");
       break;
   }
   if (spaetestens) gruende.push("gesetzlicher spätester Termin");

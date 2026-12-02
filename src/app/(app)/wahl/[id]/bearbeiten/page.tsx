@@ -80,6 +80,9 @@ export default async function WahlBearbeitenPage({
                 wahlberechtigte: election.wahlberechtigteSchaetzung,
                 verfahren: election.verfahren,
                 wahltag: fromDbDate(election.wahltag),
+                letzterWahltag: election.letzterWahltag
+                  ? fromDbDate(election.letzterWahltag)
+                  : null,
                 amtszeitEnde: election.amtszeitEnde
                   ? fromDbDate(election.amtszeitEnde)
                   : null,

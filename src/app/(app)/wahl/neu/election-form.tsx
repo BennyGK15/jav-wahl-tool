@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { todayBerlin } from "@/lib/dates";
-import { fruehesterWahltag } from "@/lib/fristen";
+import { addDays, fruehesterWahltag } from "@/lib/fristen";
+import { MAX_WAHLTAGE } from "@/lib/planung";
 import { verfahrensauskunft } from "@/lib/jav";
 import { formatIsoDate } from "@/lib/utils";
 import { createElectionAction, type CreateElectionState } from "./actions";
@@ -18,6 +19,7 @@ export interface ElectionDefaults {
   wahlberechtigte: number;
   verfahren: "regulaer" | "wahlversammlung";
   wahltag: string;
+  letzterWahltag: string | null;
   amtszeitEnde: string | null;
 }
 
@@ -47,6 +49,9 @@ export function ElectionForm({
     defaults?.verfahren ?? "regulaer",
   );
   const [wahltag, setWahltag] = useState(defaults?.wahltag ?? "");
+  const [mehrtaegig, setMehrtaegig] = useState(
+    Boolean(defaults?.letzterWahltag),
+  );
   const [amtszeitEnde, setAmtszeitEnde] = useState(
     defaults?.amtszeitEnde ?? "",
   );
@@ -208,6 +213,25 @@ export function ElectionForm({
               </p>
             )}
           </div>
+          {effektiv === "regulaer" && mehrtaegig && (
+            <div className="grid gap-2">
+              <Label htmlFor="letzterWahltag">Letzter Wahltag</Label>
+              <Input
+                id="letzterWahltag"
+                name="letzterWahltag"
+                type="date"
+                required
+                defaultValue={defaults?.letzterWahltag ?? ""}
+                min={wahltag || undefined}
+                max={
+                  /^\d{4}-\d{2}-\d{2}$/.test(wahltag)
+                    ? addDays(wahltag, MAX_WAHLTAGE - 1)
+                    : undefined
+                }
+                readOnly={Boolean(wahltagGesperrt)}
+              />
+            </div>
+          )}
           <div className="grid gap-2">
             <Label htmlFor="amtszeitEnde">
               Ende der Amtszeit der bisherigen JAV
@@ -262,6 +286,22 @@ export function ElectionForm({
                 </p>
               )}
           </div>
+        )}
+        {effektiv === "regulaer" && !wahltagGesperrt && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={mehrtaegig}
+              onChange={(e) => setMehrtaegig(e.target.checked)}
+            />
+            <span>
+              Wahl über mehrere Tage (höchstens vier aufeinanderfolgende Tage, §
+              3 LPVGWO) – z. B. wenn Auszubildende im Wechsel in der
+              Berufsschule oder an verschiedenen Standorten sind. Die Fristen
+              rechnen weiter ab dem ersten Wahltag.
+            </span>
+          </label>
         )}
         <p className="text-sm text-muted-foreground">
           {effektiv === "wahlversammlung"

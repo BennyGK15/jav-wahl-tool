@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
+import { toBerlinLocal, toDbDate, todayBerlin } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requirePermission } from "@/lib/session";
 import { recalculateDeadlines } from "@/server/elections";
@@ -266,7 +267,11 @@ export async function aufhebenAction(
     await prisma.$transaction([
       prisma.result.update({
         where: { electionId },
-        data: { festgestelltAm: null, festgestelltVon: null },
+        data: {
+          festgestelltAm: null,
+          festgestelltVon: null,
+          bekanntgegebenAm: null,
+        },
       }),
       prisma.resultEntry.updateMany({
         where: { electionId },
@@ -367,4 +372,55 @@ export async function removeVersammlungsBewerberAction(
     objectId: c.nomination.electionId,
   });
   refresh(c.nomination.electionId);
+}
+
+/**
+ * Tag der Bekanntgabe (Aushang) des festgestellten Ergebnisses eintragen. Ab diesem Tag laufen der
+ * zweiwöchige Aushang (§ 31 LPVGWO) und die Anfechtungsfrist von 12 Arbeitstagen (§ 21 LPVG).
+ */
+export async function setBekanntgabeAction(
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  return guard("result.finalize", async (userId) => {
+    const electionId = uuid.parse(formData.get("electionId"));
+    const datum = z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Datum fehlt oder ist ungültig")
+      .parse(formData.get("bekanntgegebenAm"));
+    const r = await prisma.result.findUnique({
+      where: { electionId },
+      select: { festgestelltAm: true },
+    });
+    if (!r?.festgestelltAm)
+      return { error: "Das Ergebnis ist noch nicht festgestellt." };
+    if (datum < toBerlinLocal(r.festgestelltAm).slice(0, 10))
+      return {
+        error: "Die Bekanntgabe kann nicht vor der Feststellung liegen.",
+      };
+    if (datum > todayBerlin())
+      return {
+        error:
+          "Bitte erst eintragen, wenn das Ergebnis tatsächlich ausgehängt ist.",
+      };
+    await prisma.result.update({
+      where: { electionId },
+      data: { bekanntgegebenAm: toDbDate(datum) },
+    });
+    await recalculateDeadlines(electionId);
+    await writeAudit({
+      userId,
+      action: "result.announced",
+      objectType: "election",
+      objectId: electionId,
+      fields: ["bekanntgegebenAm"],
+    });
+    refresh(electionId);
+    revalidatePath("/", "layout");
+    return {
+      ok: true,
+      message:
+        "Gespeichert. Aushang und Anfechtungsfrist wurden neu berechnet.",
+    };
+  });
 }

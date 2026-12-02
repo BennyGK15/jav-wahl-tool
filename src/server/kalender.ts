@@ -1,9 +1,10 @@
 import "server-only";
-import { fromDbDate } from "@/lib/dates";
+import { fromDbDate, todayBerlin } from "@/lib/dates";
 import {
   EMPFEHLUNGEN,
   FRISTENDEN_MIT_UHRZEIT,
   spaetesterErlass,
+  weekday,
   ZUSATZ_FRISTEN,
   type IsoDate,
 } from "@/lib/fristen";
@@ -16,6 +17,14 @@ import {
   type RahmenKontext,
   type SpielraumDef,
 } from "@/lib/fristen/spielraum";
+import {
+  beteiligungsFenster,
+  dienstschlussAm,
+  erlassVorschlag,
+  ueberschneidungen,
+  type ErlassVorschlag,
+  type Ueberschneidung,
+} from "@/lib/planung";
 import { prisma } from "@/lib/prisma";
 import { parseAngaben } from "@/lib/wahlausschreiben";
 import { gesetzlicherKalender, loadRules } from "@/server/elections";
@@ -37,13 +46,17 @@ export interface KalenderZeile {
   erledigtAm: Date | null;
   erledigtVon: string | null;
   mitUhrzeit: boolean;
+  /** Dienstschluss der Mehrheit an diesem Tag (§ 55 Abs. 2 LPVGWO) */
+  dienstschlussTag?: string;
+  /** Fristende an einem Freitag mit früherem Dienstschluss */
+  kurzerFreitag: boolean;
   spielraum: SpielraumDef;
   rahmen: Rahmen;
   pruefung: Pruefung;
 }
 
 /**
- * Wahlkalender einer Wahl mit Spielraum und Prüfung je Termin.
+ * Wahlkalender einer Wahl mit Spielraum und Prüfung je Termin sowie Planungshinweisen.
  * `aenderung` simuliert einen geänderten Termin (für die Prüfung vor dem Speichern).
  */
 export async function ladeKalender(
@@ -54,12 +67,16 @@ export async function ladeKalender(
     where: { id: electionId },
     include: {
       deadlines: true,
-      result: { select: { festgestelltAm: true } },
+      result: { select: { festgestelltAm: true, bekanntgegebenAm: true } },
     },
   });
   const rules = await loadRules(election.verfahren);
   const ruleByKey = new Map(rules.map((r) => [r.key, r]));
+  const angaben = parseAngaben(election.wahlausschreibenAngaben);
   const wahltag = fromDbDate(election.wahltag);
+  const letzterWahltag = election.letzterWahltag
+    ? fromDbDate(election.letzterWahltag)
+    : null;
   const gesetzlich = Object.fromEntries(
     gesetzlicherKalender(election, rules).map((e) => [e.key, e.date]),
   );
@@ -69,15 +86,20 @@ export async function ladeKalender(
   if (aenderung) geplant[aenderung.key] = aenderung.datum;
   const ctx: RahmenKontext = {
     wahltag,
+    letzterWahltag,
     gesetzlich,
     geplant,
     spaetesterErlass:
       election.verfahren === "regulaer"
         ? spaetesterErlass(wahltag, rules)
         : undefined,
-    wahlvorstandBestelltAm: parseAngaben(election.wahlausschreibenAngaben)
-      .wahlvorstandBestelltAm,
+    wahlvorstandBestelltAm: angaben.wahlvorstandBestelltAm,
   };
+  const kurzFreitag = Boolean(
+    angaben.dienstschlussFreitag &&
+    angaben.dienstschluss &&
+    angaben.dienstschlussFreitag < angaben.dienstschluss,
+  );
 
   const zeilen: KalenderZeile[] = election.deadlines
     .map((d) => {
@@ -85,6 +107,7 @@ export async function ladeKalender(
       const zusatz = ZUSATZ_FRISTEN[d.ruleKey];
       const datum = geplant[d.ruleKey]!;
       const rahmen = terminRahmen(d.ruleKey, ctx);
+      const mitUhrzeit = FRISTENDEN_MIT_UHRZEIT.includes(d.ruleKey);
       return {
         id: d.id,
         key: d.ruleKey,
@@ -107,7 +130,11 @@ export async function ladeKalender(
                 gesetzlich[d.ruleKey] !== datum),
         erledigtAm: d.erledigtAm,
         erledigtVon: d.erledigtVon,
-        mitUhrzeit: FRISTENDEN_MIT_UHRZEIT.includes(d.ruleKey),
+        mitUhrzeit,
+        dienstschlussTag: mitUhrzeit
+          ? dienstschlussAm(angaben, datum)
+          : undefined,
+        kurzerFreitag: mitUhrzeit && kurzFreitag && weekday(datum) === 5,
         spielraum: spielraumFuer(d.ruleKey),
         rahmen,
         // Erledigte Termine sind Geschichte – nur offene werden geprüft
@@ -118,5 +145,52 @@ export async function ladeKalender(
     })
     .sort((a, b) => a.datum.localeCompare(b.datum));
 
-  return { election, wahltag, zeilen };
+  // Planung: Überschneidungen mit Abwesenheitszeiten, Vorschlag für das Erlassdatum
+  const abwesenheiten = angaben.abwesenheiten ?? [];
+  const heute = todayBerlin();
+  const fenster = beteiligungsFenster(geplant, wahltag, letzterWahltag).filter(
+    (f) => f.bis >= heute,
+  );
+  const konflikte: Ueberschneidung[] = ueberschneidungen(
+    fenster,
+    abwesenheiten,
+  );
+  const ausschreiben = zeilen.find((z) => z.key === "wahlausschreiben");
+  const freigegeben =
+    (await prisma.document.count({
+      where: { electionId, typ: "wahlausschreiben" },
+    })) > 0;
+  let vorschlag: ErlassVorschlag | null = null;
+  if (
+    ausschreiben &&
+    !freigegeben &&
+    !ausschreiben.erledigtAm &&
+    ctx.spaetesterErlass
+  ) {
+    const bestellt = ctx.wahlvorstandBestelltAm;
+    vorschlag = erlassVorschlag({
+      wahltag,
+      rules,
+      aktuell: ausschreiben.datum,
+      fruehestens: bestellt && bestellt > heute ? bestellt : heute,
+      spaetestens: ctx.spaetesterErlass,
+      zeitraeume: abwesenheiten,
+      dienstschluss: angaben,
+    });
+  }
+
+  return {
+    election,
+    angaben,
+    wahltag,
+    letzterWahltag,
+    zeilen,
+    planung: {
+      abwesenheiten,
+      konflikte,
+      vorschlag,
+      ausschreibenId: ausschreiben?.id ?? null,
+      ausschreibenFreigegeben: freigegeben,
+    },
+  };
 }

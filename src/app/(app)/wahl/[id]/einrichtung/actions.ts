@@ -5,11 +5,13 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
 import { bereitZumAbschluss, ortFelder } from "@/lib/einrichtung";
-import { FRISTENDEN_MIT_UHRZEIT } from "@/lib/fristen";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requirePermission } from "@/lib/session";
 import { angabenSchema, parseAngaben } from "@/lib/wahlausschreiben";
-import { recalculateDeadlines } from "@/server/elections";
+import {
+  recalculateDeadlines,
+  uhrzeitenAufDienstschluss,
+} from "@/server/elections";
 import { loadEinrichtung } from "@/server/einrichtung";
 
 export type EinrichtungState = { error?: string; ok?: boolean };
@@ -64,24 +66,12 @@ export async function saveOrteAction(
       error: "Die Auszählung kann erst nach dem Ende der Wahlzeit beginnen.",
     };
 
-  await prisma.$transaction([
-    prisma.election.update({
-      where: { id: election.id },
-      data: { wahlausschreibenAngaben: a },
-    }),
-    ...(a.dienstschluss
-      ? [
-          prisma.deadline.updateMany({
-            where: {
-              electionId: election.id,
-              ruleKey: { in: [...FRISTENDEN_MIT_UHRZEIT] },
-              uhrzeit: null,
-            },
-            data: { uhrzeit: a.dienstschluss },
-          }),
-        ]
-      : []),
-  ]);
+  await prisma.election.update({
+    where: { id: election.id },
+    data: { wahlausschreibenAngaben: a },
+  });
+  if (a.dienstschluss)
+    await uhrzeitenAufDienstschluss(election.id, { alle: false });
   await writeAudit({
     userId: b.session.user.id,
     action: "election.einrichtung",
@@ -147,19 +137,7 @@ export async function abschliessenAction(
     return { error: `Noch nicht vollständig: ${offen.join(", ")}.` };
   }
   await recalculateDeadlines(election.id);
-  const dienstschluss = parseAngaben(
-    election.wahlausschreibenAngaben,
-  ).dienstschluss;
-  if (dienstschluss) {
-    await prisma.deadline.updateMany({
-      where: {
-        electionId: election.id,
-        ruleKey: { in: [...FRISTENDEN_MIT_UHRZEIT] },
-        uhrzeit: null,
-      },
-      data: { uhrzeit: dienstschluss },
-    });
-  }
+  await uhrzeitenAufDienstschluss(election.id, { alle: false });
   await prisma.election.update({
     where: { id: election.id },
     data: { einrichtungOffen: false },

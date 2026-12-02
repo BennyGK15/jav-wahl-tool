@@ -22,6 +22,8 @@ export interface VoteRow {
   briefBeantragt: boolean;
   briefVersandt: boolean;
   briefEingegangen: boolean;
+  /** Anschrift für den Versand hinterlegt (Inhalt bleibt auf dem Server) */
+  briefAnschrift: boolean;
 }
 
 type Filter = "alle" | "offen" | "gewaehlt" | "brief";
@@ -35,7 +37,13 @@ const FILTER: Record<Filter, string> = {
 export function VoteList({
   rows,
   canCorrect,
-}: Readonly<{ rows: VoteRow[]; canCorrect: boolean }>) {
+  anschriftenHref,
+}: Readonly<{
+  rows: VoteRow[];
+  canCorrect: boolean;
+  /** Seite zum Erfassen der Anschriften */
+  anschriftenHref?: string;
+}>) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("offen");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
@@ -170,6 +178,19 @@ export function VoteList({
                             </Badge>
                           ) : null,
                         )}
+                        {r.briefBeantragt &&
+                          !r.briefVersandt &&
+                          !r.briefAnschrift &&
+                          (anschriftenHref ? (
+                            <a
+                              href={anschriftenHref}
+                              className="text-xs font-semibold text-destructive"
+                            >
+                              Anschrift fehlt
+                            </a>
+                          ) : (
+                            <Badge variant="warning">Anschrift fehlt</Badge>
+                          ))}
                       </div>
                     </td>
                     <td className="py-2">
