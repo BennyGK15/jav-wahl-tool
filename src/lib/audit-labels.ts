@@ -93,6 +93,27 @@ const LABELS: Record<string, string> = {
   "checklist.reopened": "Checklistenpunkt geöffnet",
   "checklist.added": "Checklistenpunkt hinzugefügt",
   "checklist.deleted": "Checklistenpunkt gelöscht",
+  "briefwahl.beantragt.set": "Briefwahl auf Antrag erfasst",
+  "briefwahl.beantragt.unset": "Briefwahl aufgehoben",
+  "briefwahl.angeordnet.aussenstelle":
+    "Briefwahl für Außenstelle angeordnet (§ 24 LPVGWO)",
+  "briefwahl.angeordnet.ausserhalb":
+    "Briefwahl für längere Abwesenheit angeordnet (§ 25 LPVGWO)",
+  "briefwahl.versandt.set": "Briefwahlunterlagen ausgehändigt/versandt",
+  "briefwahl.versandt.unset": "Versandvermerk Briefwahl zurückgenommen",
+  "briefwahl.eingegangen.set": "Wahlbrief eingegangen",
+  "briefwahl.eingegangen.unset": "Eingangsvermerk Wahlbrief zurückgenommen",
+  "briefwahl.zugelassen": "Wahlbrief geprüft und zugelassen",
+  "briefwahl.zurueckgewiesen": "Wahlbrief zurückgewiesen (§ 23 LPVGWO)",
+  "briefwahl.pruefung.reopened": "Prüfung eines Wahlbriefs zurückgenommen",
+  "briefwahl.printed": "Briefwahlunterlagen gedruckt",
+  "briefwahl.umschlaege.printed": "Umschlag-Vordrucke gedruckt",
+  "urne.verschlossen": "Wahlurne verschlossen",
+  "urne.geprueft": "Verschluss der Wahlurne geprüft",
+  "result.annahme.angenommen": "Annahme der Wahl eingetragen",
+  "result.annahme.abgelehnt": "Ablehnung der Wahl eingetragen",
+  "result.annahme.offen": "Annahme-Vermerk zurückgenommen",
+  "result.ersatz.eingetreten": "Ersatzmitglied nachgerückt (§ 27 LPVG)",
 };
 
 const PREFIX: Record<string, string> = {
@@ -118,6 +139,8 @@ export const AUDIT_BEREICHE: Record<string, string> = {
   nomination: "Wahlvorschläge",
   wahlausschreiben: "Wahlausschreiben",
   vote: "Wahltag",
+  briefwahl: "Briefwahl",
+  urne: "Wahlurne",
   result: "Ergebnis",
   checklist: "Checklisten",
 };

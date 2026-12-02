@@ -8,16 +8,23 @@ import { hasPermission } from "@/lib/rbac";
 import { requireSession } from "@/lib/session";
 import { formatIsoDate } from "@/lib/utils";
 import { parseAngaben } from "@/lib/wahlausschreiben";
-import { gewaehlteUndErsatz, loadErgebnis } from "@/server/ergebnis";
+import {
+  gewaehlteUndErsatz,
+  ladeMitgliedschaft,
+  loadErgebnis,
+} from "@/server/ergebnis";
 
 export const metadata = { title: "Benachrichtigung der Gewählten" };
 
 /** Je gewählter Person ein Schreiben mit Rückmeldeabschnitt; jede Seite wird einzeln gedruckt. */
 export default async function BenachrichtigungPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ nur?: string }>;
 }) {
+  const nurEingetreten = (await searchParams).nur === "eingetreten";
   const session = await requireSession();
   if (!hasPermission(session.user.role, "voters.edit")) notFound();
   const { id } = await params;
@@ -32,7 +39,16 @@ export default async function BenachrichtigungPage({
       />
     );
   }
-  const { gewaehlt } = gewaehlteUndErsatz(d);
+  // Gewählte und eingetretene Ersatzmitglieder (§ 27 LPVG); ?nur=eingetreten für Nachzügler
+  const { gewaehlt: festgestellt } = gewaehlteUndErsatz(d);
+  const eingetreten = d.festgestellt
+    ? (await ladeMitgliedschaft(id))
+        .filter((e) => e.eingetretenFuer)
+        .map((e) => e.candidateId)
+    : [];
+  const gewaehlt = nurEingetreten
+    ? eingetreten
+    : [...festgestellt, ...eingetreten];
   const ort =
     parseAngaben(d.election.wahlausschreibenAngaben).ausstellungsort ??
     "________________";
@@ -53,7 +69,11 @@ export default async function BenachrichtigungPage({
         seiten: false,
       }}
       entwurf={!d.festgestellt}
-      hinweis="Benachrichtigung und Frist für die Erklärung nach § 30 LPVGWO prüfen und ggf. im Text ergänzen."
+      hinweis={
+        nurEingetreten
+          ? "Nur eingetretene Ersatzmitglieder. Benachrichtigung nach § 30 LPVGWO prüfen."
+          : "Benachrichtigung und Frist für die Erklärung nach § 30 LPVGWO prüfen und ggf. im Text ergänzen."
+      }
     >
       {gewaehlt.length === 0 ? (
         <p className="text-sm">Es gibt noch keine Gewählten.</p>
@@ -85,11 +105,20 @@ export default async function BenachrichtigungPage({
               <p>
                 Guten Tag {b.vorname} {b.nachname},
               </p>
-              <p>
-                der Wahlvorstand teilt Ihnen mit, dass Sie bei der Wahl am{" "}
-                {wahltag} zum Mitglied der Jugend- und Auszubildendenvertretung
-                gewählt worden sind.
-              </p>
+              {eingetreten.includes(cid) ? (
+                <p>
+                  der Wahlvorstand teilt Ihnen mit, dass Sie als Ersatzmitglied
+                  in die Jugend- und Auszubildendenvertretung eintreten, weil
+                  ein gewähltes Mitglied die Wahl am {wahltag} nicht angenommen
+                  hat (§ 27 LPVG).
+                </p>
+              ) : (
+                <p>
+                  der Wahlvorstand teilt Ihnen mit, dass Sie bei der Wahl am{" "}
+                  {wahltag} zum Mitglied der Jugend- und
+                  Auszubildendenvertretung gewählt worden sind.
+                </p>
+              )}
               <p>
                 Bitte erklären Sie dem Wahlvorstand schriftlich, ob Sie die Wahl
                 annehmen. Geben Sie dazu den unteren Abschnitt unterschrieben
@@ -101,8 +130,11 @@ export default async function BenachrichtigungPage({
               <div className="unterschrift mt-8 border-t border-dashed pt-4">
                 <p className="font-semibold">Erklärung</p>
                 <p className="mt-2">
-                  Ich, {b.vorname} {b.nachname}, wurde am {wahltag} in die
-                  Jugend- und Auszubildendenvertretung gewählt.
+                  Ich, {b.vorname} {b.nachname},{" "}
+                  {eingetreten.includes(cid)
+                    ? "trete als Ersatzmitglied in die Jugend- und Auszubildendenvertretung ein"
+                    : `wurde am ${wahltag} in die Jugend- und Auszubildendenvertretung gewählt`}
+                  .
                 </p>
                 <p className="mt-2">
                   ☐ Ich nehme die Wahl an. &nbsp;&nbsp; ☐ Ich lehne die Wahl ab.

@@ -24,6 +24,7 @@ import { cn, formatIsoDate } from "@/lib/utils";
 import { wahlvorstandNamen } from "@/server/ergebnis";
 import { loadEinrichtung } from "@/server/einrichtung";
 import { DatenschutzForm } from "../../../datenschutz/datenschutz-form";
+import { PlanungForm } from "../planung-form";
 import { WahlvorstandForm } from "../wahlvorstand/wahlvorstand-form";
 import { AbschlussForm, OrteForm, StuetzForm } from "./schritt-forms";
 
@@ -234,6 +235,24 @@ export default async function EinrichtungPage({
                   felder={ortFelder(election.verfahren)}
                   werte={werte}
                 />
+                <section className="mt-6 grid max-w-3xl gap-2 border-t pt-4">
+                  <h3 className="font-semibold">
+                    Abwesenheiten der Wahlberechtigten (optional)
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    Fallen Fristen oder der Wahltag in Weihnachtsferien,
+                    Berufsschulblöcke oder Prüfungszeiten, warnt der
+                    Wahlkalender und schlägt ein besseres Erlassdatum für das
+                    Wahlausschreiben vor. Später jederzeit im Wahlkalender
+                    änderbar.
+                  </p>
+                  <PlanungForm
+                    electionId={id}
+                    abwesenheiten={stand.angaben.abwesenheiten ?? []}
+                    wahltag={fromDbDate(election.wahltag)}
+                    nurAbwesenheiten
+                  />
+                </section>
               </>
             )}
 

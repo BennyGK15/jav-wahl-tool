@@ -395,15 +395,11 @@ export default async function UmschlaegePage({
 
       <div className="flex flex-wrap items-center justify-between gap-4 print:hidden">
         <p className="text-sm text-muted-foreground">
-          <Link href={`/wahl/${id}/wahltag`} className="hover:underline">
-            Wahltag
-          </Link>{" "}
-          /{" "}
           <Link
             href={`/wahl/${id}/wahltag/briefwahl`}
             className="hover:underline"
           >
-            Briefwahlunterlagen
+            Briefwahl
           </Link>{" "}
           / Umschläge
         </p>

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
+import { parseUrnenprotokoll, type UrnenEintrag } from "@/lib/briefwahl";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/session";
 
@@ -133,7 +134,10 @@ export async function briefwahlStepAction(
     where: { id },
     data: {
       [field]: setzen ? new Date() : null,
-      ...(antragZurueck ? { anschriftEnc: null } : {}),
+      ...(setzen && field === "briefwahlBeantragtAm"
+        ? { briefwahlArt: "antrag" as const }
+        : {}),
+      ...(antragZurueck ? { anschriftEnc: null, briefwahlArt: null } : {}),
     },
   });
   await writeAudit({
@@ -145,4 +149,54 @@ export async function briefwahlStepAction(
   });
   refresh(voter.electionId);
   return { ok: true };
+}
+
+/**
+ * Wahlurne verschließen bzw. Verschluss prüfen (§ 22 Abs. 5 LPVGWO): bei Unterbrechung der Wahlhandlung,
+ * zwischen mehreren Wahltagen und vor der Stimmenzählung.
+ */
+export async function urnenEintragAction(formData: FormData): Promise<void> {
+  const session = await requirePermission("voters.markVoted");
+  const electionId = uuid.parse(formData.get("electionId"));
+  const art = z.enum(["verschlossen", "geprueft"]).parse(formData.get("art"));
+  const bemerkung = z
+    .string()
+    .trim()
+    .max(500)
+    .parse(String(formData.get("bemerkung") ?? ""));
+  const unversehrt =
+    art === "geprueft" ? formData.get("unversehrt") === "ja" : undefined;
+  const election = await prisma.election.findUniqueOrThrow({
+    where: { id: electionId },
+    select: { urnenprotokoll: true },
+  });
+  const eintrag: UrnenEintrag = {
+    art,
+    am: new Date().toISOString(),
+    von:
+      session.user.name ||
+      session.user.displayUsername ||
+      session.user.username ||
+      undefined,
+    ...(unversehrt !== undefined ? { unversehrt } : {}),
+    ...(bemerkung ? { bemerkung } : {}),
+  };
+  await prisma.election.update({
+    where: { id: electionId },
+    data: {
+      urnenprotokoll: [
+        ...parseUrnenprotokoll(election.urnenprotokoll),
+        eintrag,
+      ],
+    },
+  });
+  await writeAudit({
+    userId: session.user.id,
+    action: `urne.${art}`,
+    objectType: "election",
+    objectId: electionId,
+    fields: unversehrt === false ? ["beschaedigt"] : [],
+  });
+  refresh(electionId);
+  revalidatePath(`/wahl/${electionId}/ergebnis/niederschrift`);
 }

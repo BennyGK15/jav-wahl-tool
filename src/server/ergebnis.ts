@@ -1,4 +1,5 @@
 import "server-only";
+import type { Eintrag } from "@/lib/nachruecken";
 import { z } from "zod";
 import {
   bestimmeWahlverfahren,
@@ -218,5 +219,25 @@ export async function wahlvorstandNamen(
   return users.map((u) => ({
     name: u.name,
     rolle: u.role === "vorsitz" ? "Vorsitz" : "Mitglied",
+  }));
+}
+
+/** Einträge des festgestellten Ergebnisses für Annahme und Nachrücken (§ 27 LPVG). */
+export async function ladeMitgliedschaft(
+  electionId: string,
+): Promise<(Eintrag & { id: string; annahmeAm: Date | null })[]> {
+  const rows = await prisma.resultEntry.findMany({
+    where: { electionId },
+    include: { candidate: { select: { nominationId: true } } },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    candidateId: r.candidateId,
+    nominationId: r.candidate.nominationId,
+    ergebnis: r.ergebnis,
+    rang: r.rang,
+    annahme: r.annahme,
+    annahmeAm: r.annahmeAm,
+    eingetretenFuer: r.eingetretenFuer,
   }));
 }

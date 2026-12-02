@@ -154,6 +154,8 @@ model Election {
   stuetzunterschriftenMin   Int?    @map("stuetzunterschriften_min")
   /// Organisatorische Angaben für das Wahlausschreiben (Wahlraum, Zeiten, Orte) – siehe src/lib/wahlausschreiben.ts
   wahlausschreibenAngaben   Json?   @map("wahlausschreiben_angaben")
+  /// Verschluss und Prüfung der Wahlurne bei Unterbrechung oder mehrtägiger Wahl (§ 22 Abs. 5 LPVGWO) – Liste von Einträgen
+  urnenprotokoll     Json?          @map("urnenprotokoll")
   /// Bekanntmachung der Nachfrist für Wahlvorschläge (§ 16 LPVGWO); Fristende = 6 Arbeitstage danach
   nachfristBekanntgemachtAm DateTime? @map("nachfrist_bekanntgemacht_am") @db.Date
   status             ElectionStatus @default(vorbereitung)
@@ -209,6 +211,12 @@ model Voter {
   briefwahlBeantragtAm DateTime?   @map("briefwahl_beantragt_am") @db.DateTime(3)
   briefwahlVersandtAm  DateTime?   @map("briefwahl_versandt_am") @db.DateTime(3)
   briefwahlEingangAm   DateTime?   @map("briefwahl_eingang_am") @db.DateTime(3)
+  /// Grund der Briefwahl: Antrag (§ 23) oder Anordnung durch den Wahlvorstand (§ 24 Außenstelle, § 25 außerhalb der Dienststelle)
+  briefwahlArt         BriefwahlArt? @map("briefwahl_art")
+  /// Prüfung des Wahlbriefs vor Abschluss der Wahlhandlung (§ 23 Abs. 3 LPVGWO)
+  wahlbriefGeprueftAm  DateTime?   @map("wahlbrief_geprueft_am") @db.DateTime(3)
+  /// Grund der Zurückweisung; gesetzt = zurückgewiesen, keine Stimmabgabe (§ 23 Abs. 3 und 4 LPVGWO)
+  wahlbriefZurueckgewiesen Zurueckweisung? @map("wahlbrief_zurueckgewiesen")
   /// Postanschrift für den Versand der Briefwahlunterlagen – verschlüsselt (JSON), nur bei Briefwahl; wird bei Rücknahme des Antrags gelöscht
   anschriftEnc         String?     @map("anschrift_enc") @db.Text
   createdAt            DateTime    @default(now()) @map("created_at") @db.DateTime(3)
@@ -226,6 +234,22 @@ model Voter {
 enum StimmabgabeArt {
   urne
   brief
+}
+
+enum BriefwahlArt {
+  antrag
+  aussenstelle
+  ausserhalb
+}
+
+/// Zurückweisungsgründe nach § 23 Abs. 3 LPVGWO
+enum Zurueckweisung {
+  verspaetet
+  unverschlossen
+  nichtamtlich
+  umschlag_verschlossen
+  ohne_umschlag
+  ohne_erklaerung
 }
 
 enum Entscheidung {
@@ -406,6 +430,11 @@ model Result {
   @@map("result")
 }
 
+enum Annahme {
+  angenommen
+  abgelehnt
+}
+
 enum Wahlergebnis {
   gewaehlt
   ersatz
@@ -421,6 +450,11 @@ model ResultEntry {
   ergebnis    Wahlergebnis
   /// Reihenfolge innerhalb von „gewählt“ bzw. „Ersatz“
   rang        Int?
+  /// Erklärung der gewählten bzw. eingetretenen Person zur Annahme der Wahl
+  annahme     Annahme?
+  annahmeAm   DateTime?    @map("annahme_am") @db.DateTime(3)
+  /// Ersatzmitglied, das für die genannte Person (candidateId) eingetreten ist (§ 27 LPVG)
+  eingetretenFuer String?  @map("eingetreten_fuer") @db.VarChar(36)
 
   election  Election            @relation(fields: [electionId], references: [id], onDelete: Cascade)
   candidate NominationCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)

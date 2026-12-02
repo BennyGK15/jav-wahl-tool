@@ -3,10 +3,12 @@ import { NochNichtVerfuegbar } from "@/components/noch-nicht-verfuegbar";
 import { DruckRahmen } from "@/components/druck-rahmen";
 import { ErgebnisTabellen } from "@/components/ergebnis-tabellen";
 import { writeAudit } from "@/lib/audit";
-import { fromDbDate, todayBerlin } from "@/lib/dates";
+import { fromDbDate, toBerlinLocal, todayBerlin } from "@/lib/dates";
+import { BekanntgabeForm } from "../forms";
 import { hasPermission } from "@/lib/rbac";
 import { requireSession } from "@/lib/session";
 import { formatIsoDate } from "@/lib/utils";
+import { formatWahltage } from "@/lib/planung";
 import { parseAngaben } from "@/lib/wahlausschreiben";
 import { loadErgebnis } from "@/server/ergebnis";
 
@@ -32,6 +34,7 @@ export default async function ErgebnisBekanntmachungPage({
     );
   }
   const r = d.result;
+  const darfEintragen = hasPermission(session.user.role, "result.finalize");
   const ort = parseAngaben(d.election.wahlausschreibenAngaben).ausstellungsort;
   const beteiligung = d.wahlberechtigte
     ? ((r.stimmzettelGesamt / d.wahlberechtigte) * 100).toLocaleString(
@@ -56,7 +59,34 @@ export default async function ErgebnisBekanntmachungPage({
         datum: `Stand: ${formatIsoDate(todayBerlin())}`,
       }}
       entwurf={!d.festgestellt}
-      hinweis="Inhalt gegen § 31 LPVGWO prüfen."
+      hinweis={
+        <div className="grid gap-3">
+          <p>Inhalt gegen § 31 LPVGWO prüfen.</p>
+          {d.festgestellt &&
+            r.festgestelltAm &&
+            !r.bekanntgegebenAm &&
+            darfEintragen && (
+              <div className="grid gap-2">
+                <p>
+                  <strong>Heute aushängen?</strong> Tragen Sie nach dem Aushang
+                  den Tag der Bekanntgabe ein – ab ihm laufen die zweiwöchige
+                  Aushangfrist und die Anfechtungsfrist (§ 21 LPVG).
+                </p>
+                <BekanntgabeForm
+                  electionId={id}
+                  defaultValue={todayBerlin()}
+                  min={toBerlinLocal(r.festgestelltAm).slice(0, 10)}
+                  max={todayBerlin()}
+                />
+              </div>
+            )}
+          {r.bekanntgegebenAm && (
+            <p>
+              Ausgehängt seit {formatIsoDate(fromDbDate(r.bekanntgegebenAm))}.
+            </p>
+          )}
+        </div>
+      }
     >
       <article className="grid gap-5 text-sm">
         <header className="text-center">
@@ -66,7 +96,14 @@ export default async function ErgebnisBekanntmachungPage({
           <p>Wahl der Jugend- und Auszubildendenvertretung</p>
           <p className="mt-1">
             Dienststelle: <strong>{d.election.dienststelle}</strong> · Wahltag:{" "}
-            <strong>{formatIsoDate(fromDbDate(d.election.wahltag))}</strong>
+            <strong>
+              {formatWahltage(
+                fromDbDate(d.election.wahltag),
+                d.election.letzterWahltag
+                  ? fromDbDate(d.election.letzterWahltag)
+                  : null,
+              )}
+            </strong>
           </p>
         </header>
 

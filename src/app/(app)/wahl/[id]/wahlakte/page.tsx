@@ -90,6 +90,9 @@ export default async function WahlaktePage({
       where: { electionId: id, ergebnis: "gewaehlt" },
     }),
   ]);
+  const zurueckgewiesen = await prisma.voter.count({
+    where: { electionId: id, wahlbriefZurueckgewiesen: { not: null } },
+  });
 
   const festgestellt = Boolean(election.result?.festgestelltAm);
   const abschnitte = berechneWahlakte({
@@ -102,6 +105,7 @@ export default async function WahlaktePage({
     wahlvorschlaege,
     vorschlaegeBeanstandet: beanstandet,
     briefwahlAntraege: briefwahl,
+    wahlbriefeZurueckgewiesen: zurueckgewiesen,
     gewaehlte,
   });
   const nr = nummeriere(abschnitte);

@@ -65,10 +65,13 @@ export default async function AnschriftenPage({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm text-muted-foreground">
-            <Link href={`/wahl/${id}/wahltag`} className="hover:underline">
-              Wahltag
+            <Link
+              href={`/wahl/${id}/wahltag/briefwahl`}
+              className="hover:underline"
+            >
+              Briefwahl
             </Link>{" "}
-            / Anschriften für die Briefwahl
+            / Anschriften
           </p>
           <h1 className="text-3xl">Anschriften für die Briefwahl</h1>
           <p className="text-muted-foreground">
@@ -77,7 +80,7 @@ export default async function AnschriftenPage({
           </p>
         </div>
         <Button asChild>
-          <Link href={`/wahl/${id}/wahltag/briefwahl`}>
+          <Link href={`/wahl/${id}/wahltag/briefwahl/unterlagen`}>
             Briefwahlunterlagen drucken
           </Link>
         </Button>
@@ -115,11 +118,11 @@ export default async function AnschriftenPage({
 
       {personen.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Noch keine Briefwahlanträge. Anträge werden auf der Seite{" "}
-          <Link href={`/wahl/${id}/wahltag`} className="underline">
-            Wahltag
+          Noch keine Briefwahl erfasst. Anträge und Anordnungen werden auf der{" "}
+          <Link href={`/wahl/${id}/wahltag/briefwahl`} className="underline">
+            Briefwahl-Seite
           </Link>{" "}
-          erfasst (Filter „Briefwahl“ → „Antrag“).
+          erfasst.
         </p>
       ) : (
         <Card>

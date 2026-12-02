@@ -21,9 +21,13 @@ import { prisma } from "@/lib/prisma";
 import { hasPermission } from "@/lib/rbac";
 import { requireSession } from "@/lib/session";
 import { loadErgebnis, VERSAMMLUNG_KENNWORT } from "@/server/ergebnis";
+import { naechstesErsatzmitglied } from "@/lib/nachruecken";
+import { ladeMitgliedschaft } from "@/server/ergebnis";
 import {
   addVersammlungsBewerberAction,
+  eintretenAction,
   removeVersammlungsBewerberAction,
+  setAnnahmeAction,
 } from "./actions";
 import {
   AuszaehlungForm,
@@ -47,6 +51,7 @@ export default async function ErgebnisPage({
   const d = await loadErgebnis(id).catch(() => null);
   if (!d) notFound();
   const { election, result, festgestellt } = d;
+  const mitgliedschaft = festgestellt ? await ladeMitgliedschaft(id) : [];
 
   const listenLabel = (nid: string) => {
     const i = d.nominations.findIndex((n) => n.id === nid);
@@ -189,6 +194,189 @@ export default async function ErgebnisPage({
                   : "Tag des Aushangs noch nicht eingetragen."}
               </p>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {festgestellt && d.wahlverfahren && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Annahme der Wahl und Nachrücken
+            </CardTitle>
+            <CardDescription>
+              Die Gewählten werden unverzüglich schriftlich benachrichtigt (§ 30
+              LPVGWO). Eine Frist für die Antwort nennt die Wahlordnung nicht.
+              Lehnt jemand ab, tritt ein Ersatzmitglied ein (§ 27 Abs. 2 LPVG):{" "}
+              {d.wahlverfahren === "verhaeltnis"
+                ? "die nächste nicht gewählte Person derselben Vorschlagsliste."
+                : "die nicht gewählte Person mit der nächsthöheren Stimmenzahl."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="overflow-x-auto p-0">
+            <table className="w-full text-sm">
+              <thead className="text-left text-muted-foreground">
+                <tr>
+                  <th className="px-6 py-2 font-medium">Person</th>
+                  <th className="px-4 py-2 font-medium">Erklärung</th>
+                  <th className="px-4 py-2 font-medium">Nachrücken</th>
+                </tr>
+              </thead>
+              <tbody>
+                {mitgliedschaft
+                  .filter((e) => e.ergebnis === "gewaehlt" || e.eingetretenFuer)
+                  .sort(
+                    (x, y) =>
+                      (x.eingetretenFuer ? 1 : 0) -
+                        (y.eingetretenFuer ? 1 : 0) ||
+                      (x.rang ?? 0) - (y.rang ?? 0),
+                  )
+                  .map((e) => {
+                    const b = d.bewerber.get(e.candidateId);
+                    const fuer = e.eingetretenFuer
+                      ? d.bewerber.get(e.eingetretenFuer)
+                      : null;
+                    const nachfolger = mitgliedschaft.find(
+                      (x) => x.eingetretenFuer === e.candidateId,
+                    );
+                    const vorschlag =
+                      e.annahme === "abgelehnt" && !nachfolger
+                        ? naechstesErsatzmitglied(
+                            mitgliedschaft,
+                            e.candidateId,
+                            d.wahlverfahren!,
+                          )
+                        : null;
+                    return (
+                      <tr key={e.candidateId} className="border-t align-top">
+                        <td className="px-6 py-2">
+                          <p className="font-semibold">{b?.name ?? "?"}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {fuer
+                              ? `Ersatzmitglied, eingetreten für ${fuer.name}`
+                              : "gewählt"}
+                            {d.wahlverfahren === "verhaeltnis" &&
+                              b &&
+                              ` · ${d.nominations.find((n) => n.id === b.nominationId)?.kennwort ?? "Liste"}`}
+                          </p>
+                        </td>
+                        <td className="px-4 py-2">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {(
+                              [
+                                ["angenommen", "angenommen"],
+                                ["abgelehnt", "abgelehnt"],
+                                ["offen", "offen"],
+                              ] as const
+                            ).map(([wert, label]) => {
+                              const aktiv = (e.annahme ?? "offen") === wert;
+                              return (
+                                <form key={wert} action={setAnnahmeAction}>
+                                  <input
+                                    type="hidden"
+                                    name="electionId"
+                                    value={id}
+                                  />
+                                  <input
+                                    type="hidden"
+                                    name="candidateId"
+                                    value={e.candidateId}
+                                  />
+                                  <input
+                                    type="hidden"
+                                    name="wert"
+                                    value={wert}
+                                  />
+                                  <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant={aktiv ? "secondary" : "ghost"}
+                                    aria-pressed={aktiv}
+                                    disabled={aktiv || Boolean(nachfolger)}
+                                  >
+                                    {aktiv ? "✓ " : ""}
+                                    {label}
+                                  </Button>
+                                </form>
+                              );
+                            })}
+                          </div>
+                          {e.annahmeAm && (
+                            <p className="text-xs text-muted-foreground">
+                              erfasst {formatBerlinDateTime(e.annahmeAm)}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 text-xs">
+                          {nachfolger ? (
+                            <>
+                              Eingetreten:{" "}
+                              <strong>
+                                {d.bewerber.get(nachfolger.candidateId)?.name}
+                              </strong>
+                              <Link
+                                href={`/wahl/${id}/ergebnis/benachrichtigung?nur=eingetreten`}
+                                className="block underline"
+                              >
+                                Benachrichtigung drucken
+                              </Link>
+                            </>
+                          ) : e.annahme === "abgelehnt" ? (
+                            vorschlag ? (
+                              <form
+                                action={eintretenAction}
+                                className="grid gap-1"
+                              >
+                                <input
+                                  type="hidden"
+                                  name="electionId"
+                                  value={id}
+                                />
+                                <input
+                                  type="hidden"
+                                  name="fuer"
+                                  value={e.candidateId}
+                                />
+                                <span>
+                                  Nächstes Ersatzmitglied:{" "}
+                                  <strong>
+                                    {
+                                      d.bewerber.get(vorschlag.candidateId)
+                                        ?.name
+                                    }
+                                  </strong>
+                                </span>
+                                <Button
+                                  type="submit"
+                                  size="sm"
+                                  className="w-fit"
+                                >
+                                  Eintreten lassen
+                                </Button>
+                              </form>
+                            ) : (
+                              <span className="font-semibold text-destructive">
+                                Kein Ersatzmitglied mehr
+                                {d.wahlverfahren === "verhaeltnis"
+                                  ? " auf dieser Liste"
+                                  : ""}{" "}
+                                – Rechtslage klären (Rechtsamt, Gewerkschaft).
+                              </span>
+                            )
+                          ) : (
+                            "–"
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+            <p className="px-6 py-3 text-xs text-muted-foreground">
+              Eingetretene Ersatzmitglieder erscheinen auch bei den
+              Benachrichtigungen. Die Niederschrift und die Bekanntmachung
+              zeigen weiter das festgestellte Ergebnis.
+            </p>
           </CardContent>
         </Card>
       )}

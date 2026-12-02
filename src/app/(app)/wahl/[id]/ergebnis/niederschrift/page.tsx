@@ -7,8 +7,15 @@ import { formatBerlinDateTime, fromDbDate, todayBerlin } from "@/lib/dates";
 import { hasPermission } from "@/lib/rbac";
 import { requireSession } from "@/lib/session";
 import { formatIsoDate } from "@/lib/utils";
+import { formatWahltage } from "@/lib/planung";
 import { parseAngaben } from "@/lib/wahlausschreiben";
 import { loadErgebnis, wahlvorstandNamen } from "@/server/ergebnis";
+import {
+  parseUrnenprotokoll,
+  ZURUECKWEISUNG,
+  type Zurueckweisung,
+} from "@/lib/briefwahl";
+import { prisma } from "@/lib/prisma";
 
 export const metadata = { title: "Wahlniederschrift" };
 
@@ -34,6 +41,30 @@ export default async function NiederschriftPage({
   const r = d.result;
   const a = parseAngaben(d.election.wahlausschreibenAngaben);
   const vorstand = await wahlvorstandNamen(id);
+  const briefwaehler = await prisma.voter.findMany({
+    where: {
+      electionId: id,
+      wahlberechtigt: true,
+      briefwahlBeantragtAm: { not: null },
+    },
+    select: {
+      briefwahlArt: true,
+      briefwahlVersandtAm: true,
+      briefwahlEingangAm: true,
+      wahlbriefGeprueftAm: true,
+      wahlbriefZurueckgewiesen: true,
+      stimmabgabeArt: true,
+    },
+  });
+  const zurueck = new Map<Zurueckweisung, number>();
+  for (const v of briefwaehler)
+    if (v.wahlbriefZurueckgewiesen)
+      zurueck.set(
+        v.wahlbriefZurueckgewiesen,
+        (zurueck.get(v.wahlbriefZurueckgewiesen) ?? 0) + 1,
+      );
+  const zurueckGesamt = [...zurueck.values()].reduce((x, y) => x + y, 0);
+  const urne = parseUrnenprotokoll(d.election.urnenprotokoll);
   const losNamen = d.losReihenfolge.map((x) =>
     d.wahlverfahren === "verhaeltnis"
       ? (d.nominations.find((n) => n.id === x)?.kennwort ?? "Wahlvorschlag")
@@ -75,7 +106,14 @@ export default async function NiederschriftPage({
         <section className="grid gap-1">
           <p>
             Wahltag:{" "}
-            <strong>{formatIsoDate(fromDbDate(d.election.wahltag))}</strong>
+            <strong>
+              {formatWahltage(
+                fromDbDate(d.election.wahltag),
+                d.election.letzterWahltag
+                  ? fromDbDate(d.election.letzterWahltag)
+                  : null,
+              )}
+            </strong>
             {a.wahlzeitVon && a.wahlzeitBis && (
               <>
                 , Wahlzeit {a.wahlzeitVon}–{a.wahlzeitBis} Uhr
@@ -138,6 +176,88 @@ export default async function NiederschriftPage({
             </tbody>
           </table>
         </section>
+
+        {briefwaehler.length > 0 && (
+          <section>
+            <h2 className="mb-1 font-semibold">Briefwahl (§§ 23–25 LPVGWO)</h2>
+            <table className="w-full max-w-md border-collapse">
+              <tbody>
+                {zeile(
+                  "Briefwahl auf Antrag",
+                  briefwaehler.filter(
+                    (v) => !v.briefwahlArt || v.briefwahlArt === "antrag",
+                  ).length,
+                )}
+                {briefwaehler.some((v) => v.briefwahlArt === "aussenstelle") &&
+                  zeile(
+                    "Briefwahl angeordnet (§ 24, Außenstellen)",
+                    briefwaehler.filter(
+                      (v) => v.briefwahlArt === "aussenstelle",
+                    ).length,
+                  )}
+                {briefwaehler.some((v) => v.briefwahlArt === "ausserhalb") &&
+                  zeile(
+                    "Briefwahl angeordnet (§ 25)",
+                    briefwaehler.filter((v) => v.briefwahlArt === "ausserhalb")
+                      .length,
+                  )}
+                {zeile(
+                  "Unterlagen ausgehändigt bzw. versandt",
+                  briefwaehler.filter((v) => v.briefwahlVersandtAm).length,
+                )}
+                {zeile(
+                  "eingegangene Wahlbriefe",
+                  briefwaehler.filter((v) => v.briefwahlEingangAm).length,
+                )}
+                {zeile(
+                  "davon zugelassen und ungeöffnet in die Urne",
+                  briefwaehler.filter(
+                    (v) => v.wahlbriefGeprueftAm && !v.wahlbriefZurueckgewiesen,
+                  ).length,
+                )}
+                {zeile("davon zurückgewiesen", zurueckGesamt)}
+              </tbody>
+            </table>
+            {zurueckGesamt > 0 && (
+              <>
+                <ul className="mt-1 list-disc pl-5">
+                  {[...zurueck.entries()].map(([g, n]) => (
+                    <li key={g}>
+                      {n} × {ZURUECKWEISUNG[g]}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1">
+                  Die zurückgewiesenen Wahlbriefe sind ausgesondert, versiegelt
+                  und dieser Niederschrift als Anlage beigefügt; eine
+                  Stimmabgabe liegt bei ihnen nicht vor (§ 23 LPVGWO).
+                </p>
+              </>
+            )}
+          </section>
+        )}
+
+        {urne.length > 0 && (
+          <section>
+            <h2 className="mb-1 font-semibold">
+              Verschluss der Wahlurne (§ 22 Abs. 5 LPVGWO)
+            </h2>
+            <ul className="grid gap-0.5">
+              {urne.map((e, i) => (
+                <li key={i}>
+                  {formatBerlinDateTime(new Date(e.am))}:{" "}
+                  {e.art === "verschlossen"
+                    ? "Urne verschlossen"
+                    : e.unversehrt
+                      ? "Verschluss geprüft – unversehrt"
+                      : "Verschluss geprüft – NICHT unversehrt"}
+                  {e.von && ` (${e.von})`}
+                  {e.bemerkung && ` – ${e.bemerkung}`}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <ErgebnisTabellen d={d} mitHoechstzahlen />
 

@@ -44,6 +44,8 @@ export interface AkteEingabe {
   /** Vorschläge mit Mängelmitteilung oder Zurückweisung (ungültig/zurückgegeben) */
   vorschlaegeBeanstandet: number;
   briefwahlAntraege: number;
+  /** Zurückgewiesene Wahlbriefe (§ 23 LPVGWO) – optional für ältere Aufrufe */
+  wahlbriefeZurueckgewiesen?: number;
   /** Gewählte und Ersatzmitglieder, die benachrichtigt werden */
   gewaehlte: number;
 }
@@ -223,8 +225,18 @@ export function berechneWahlakte(e: AkteEingabe): AkteAbschnitt[] {
       titel: "Briefwahl: Anträge und Erklärungen zur schriftlichen Stimmabgabe",
       form: "original",
       hinweis:
-        "Anträge und unterschriebene Erklärungen der rechtzeitig eingegangenen Wahlbriefe. Verspätete Wahlbriefe gehören nicht in die Akte: ungeöffnet einen Monat nach Bekanntmachung des Ergebnisses vernichten (§ 23 Abs. 7 LPVGWO).",
+        "Anträge, Beschlüsse über angeordnete Briefwahl (§§ 24, 25 LPVGWO) und die unterschriebenen Erklärungen der zugelassenen Wahlbriefe.",
       anzahl: e.briefwahlAntraege,
+    });
+  }
+  if ((e.wahlbriefeZurueckgewiesen ?? 0) > 0) {
+    wahl.push({
+      key: "wahlbriefe_zurueckgewiesen",
+      titel: "Zurückgewiesene Wahlbriefe",
+      form: "original",
+      hinweis:
+        "Ausgesondert und versiegelt als Anlage zur Wahlniederschrift – verspätete ungeöffnet, die übrigen ohne Öffnen des Stimmzettelumschlags. Einen Monat nach Bekanntmachung des Ergebnisses vernichten, bei einer Anfechtung einen Monat nach rechtskräftigem Abschluss (§ 23 LPVGWO); der Termin steht im Wahlkalender.",
+      anzahl: e.wahlbriefeZurueckgewiesen,
     });
   }
   abschnitte.push({

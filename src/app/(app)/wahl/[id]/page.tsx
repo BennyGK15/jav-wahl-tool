@@ -22,11 +22,8 @@ import { AUTO_ERLEDIGT, AUTO_HINWEIS } from "@/lib/auto-erledigt";
 import { syncErledigt } from "@/server/auto-erledigt";
 import { ladeKalender, type KalenderZeile } from "@/server/kalender";
 import { voterCounts } from "@/server/voters";
-import {
-  applyDienstschlussAllAction,
-  erlassVorschlagUebernehmenAction,
-  toggleDeadlineDone,
-} from "./actions";
+import { applyDienstschlussAllAction, toggleDeadlineDone } from "./actions";
+import { ErlassVorschlag } from "./erlass-vorschlag";
 import { PlanungForm } from "./planung-form";
 import { TerminBearbeiten } from "./termin-bearbeiten";
 
@@ -246,21 +243,10 @@ export default async function WahlPage({
                 mit.
               </p>
               {canManage && planung.ausschreibenId && (
-                <form action={erlassVorschlagUebernehmenAction}>
-                  <input
-                    type="hidden"
-                    name="deadlineId"
-                    value={planung.ausschreibenId}
-                  />
-                  <input
-                    type="hidden"
-                    name="datum"
-                    value={planung.vorschlag.datum}
-                  />
-                  <Button type="submit" size="sm">
-                    Erlassdatum übernehmen
-                  </Button>
-                </form>
+                <ErlassVorschlag
+                  deadlineId={planung.ausschreibenId}
+                  datum={planung.vorschlag.datum}
+                />
               )}
             </div>
           )}
@@ -282,6 +268,24 @@ export default async function WahlPage({
               </p>
             )}
         </section>
+      )}
+
+      {election.result?.festgestelltAm && !election.result.bekanntgegebenAm && (
+        <div
+          role="note"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-l-4 border-l-foreground border-y-0 border-r-0 bg-highlight p-4 text-sm text-foreground"
+        >
+          <p>
+            <strong>Ergebnis festgestellt – Bekanntgabe fehlt.</strong> Nach dem
+            Aushang den Tag der Bekanntgabe eintragen; bis dahin rechnen Aushang
+            und Anfechtungsfrist ab der Feststellung.
+          </p>
+          <Button asChild size="sm" variant="outline">
+            <Link href={`${base}/ergebnis/bekanntmachung`}>
+              Bekanntmachung drucken und eintragen
+            </Link>
+          </Button>
+        </div>
       )}
 
       {hinweise.length > 0 && (

@@ -11,12 +11,14 @@ import {
   NACHFRIST,
   nachfristEnde,
   PRUEFER_LANDESRECHT,
+  VERNICHTUNG_WAHLBRIEFE,
   type DeadlineRule,
   type IsoDate,
   type ScheduleEntry,
   type Verfahren,
 } from "@/lib/fristen";
 import { istVerschiebbar } from "@/lib/fristen/spielraum";
+import { vernichtungZurueckgewiesen } from "@/lib/briefwahl";
 import { dienstschlussAm, type DienstschlussAngaben } from "@/lib/planung";
 import { parseAngaben } from "@/lib/wahlausschreiben";
 import { fromDbDate, toBerlinLocal, toDbDate } from "@/lib/dates";
@@ -114,6 +116,10 @@ type ElectionForSchedule = {
     festgestelltAm: Date | null;
     bekanntgegebenAm?: Date | null;
   } | null;
+  anfechtungAm?: Date | null;
+  anfechtungErledigtAm?: Date | null;
+  /** Anzahl zurückgewiesener Wahlbriefe – nur dann gibt es eine Vernichtungsfrist */
+  zurueckgewieseneWahlbriefe?: number;
 };
 
 /**
@@ -166,6 +172,22 @@ export function gesetzlicherKalender(
         verified: true,
       },
     );
+    // Zurückgewiesene Wahlbriefe: ein Monat nach Bekanntmachung; bei laufender Anfechtung erst nach deren Abschluss
+    if ((election.zurueckgewieseneWahlbriefe ?? 0) > 0) {
+      const bezug = election.anfechtungAm
+        ? election.anfechtungErledigtAm
+          ? fromDbDate(election.anfechtungErledigtAm)
+          : null
+        : bekanntgabe;
+      if (bezug)
+        schedule.push({
+          key: VERNICHTUNG_WAHLBRIEFE.key,
+          label: VERNICHTUNG_WAHLBRIEFE.label,
+          date: vernichtungZurueckgewiesen(bezug),
+          legalBasis: VERNICHTUNG_WAHLBRIEFE.legalBasis,
+          verified: true,
+        });
+    }
   }
   return schedule;
 }
@@ -184,7 +206,13 @@ export async function recalculateDeadlines(electionId: string) {
     },
   });
   const rules = await loadRules(election.verfahren);
-  const schedule = gesetzlicherKalender(election, rules);
+  const zurueckgewieseneWahlbriefe = await prisma.voter.count({
+    where: { electionId, wahlbriefZurueckgewiesen: { not: null } },
+  });
+  const schedule = gesetzlicherKalender(
+    { ...election, zurueckgewieseneWahlbriefe },
+    rules,
+  );
 
   const angaben = parseAngaben(election.wahlausschreibenAngaben);
   const existing = await prisma.deadline.findMany({ where: { electionId } });

@@ -32,6 +32,8 @@ export interface WahlausschreibenView {
   bekanntmachungsort: string | null;
   auszaehlung: string | null;
   briefwahlHinweis: string | null;
+  /** Hinweis auf angeordnete Briefwahl (§ 9 Abs. 2 Nr. 17, §§ 24, 25 LPVGWO) */
+  briefwahlAnordnung: string | null;
   geschlechterHinweis: boolean;
   /** Anteile von Frauen und Männern an den Wahlberechtigten (§ 9 Abs. 2 Nr. 5 LPVGWO), ab 3 Mitgliedern */
   geschlechterAnteile: string | null;
@@ -75,10 +77,35 @@ export async function buildWahlausschreiben(
       { iso: fromDbDate(d.datum), uhrzeit: d.uhrzeit },
     ]),
   );
-  const [counts, geschlechter] = await Promise.all([
+  const [counts, geschlechter, angeordnet] = await Promise.all([
     voterCounts(electionId),
     loadGeschlechter(electionId),
+    prisma.voter.findMany({
+      where: {
+        electionId,
+        wahlberechtigt: true,
+        briefwahlArt: { in: ["aussenstelle", "ausserhalb"] },
+      },
+      select: { briefwahlArt: true, organisationseinheit: true },
+    }),
   ]);
+  const aussenstellen = [
+    ...new Set(
+      angeordnet
+        .filter((v) => v.briefwahlArt === "aussenstelle")
+        .map((v) => v.organisationseinheit || "Außenstelle"),
+    ),
+  ].sort();
+  const anordnung = [
+    aussenstellen.length
+      ? `Für die Beschäftigten in ${aussenstellen.join(", ")} hat der Wahlvorstand die Briefwahl angeordnet (§ 24 LPVGWO).`
+      : "",
+    angeordnet.some((v) => v.briefwahlArt === "ausserhalb")
+      ? "Für Wahlberechtigte, die für längere Dauer beurlaubt, abgeordnet, zugewiesen oder aus sonstigen Gründen nicht in der Dienststelle beschäftigt sind, hat der Wahlvorstand die Briefwahl angeordnet (§ 25 LPVGWO)."
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const anzahl =
     counts.wahlberechtigt > 0
       ? counts.wahlberechtigt
@@ -129,6 +156,7 @@ export async function buildWahlausschreiben(
         ? `${formatIsoDate(letzterTag(wahltag, election.letzterWahltag ? fromDbDate(election.letzterWahltag) : null))}, ${a.auszaehlungZeit} Uhr, ${a.auszaehlungOrt}`
         : null,
     briefwahlHinweis: a.briefwahlHinweis || null,
+    briefwahlAnordnung: anordnung || null,
     geschlechterHinweis: mitglieder >= 3,
     geschlechterAnteile:
       geschlechter.relevant && geschlechter.zaehlung

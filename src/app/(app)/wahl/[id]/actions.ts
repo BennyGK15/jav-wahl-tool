@@ -255,8 +255,11 @@ export async function savePlanungAction(
   ]);
   const ds = zeit.safeParse(formData.get("dienstschluss") ?? "");
   const dsFr = zeit.safeParse(formData.get("dienstschlussFreitag") ?? "");
-  if (!ds.success || !dsFr.success) return { error: "Uhrzeit ungültig." };
-  if (!ds.data) return { error: "Bitte den Dienstschluss angeben." };
+  const nurAbwesenheiten = formData.get("nurAbwesenheiten") === "1";
+  if (!nurAbwesenheiten) {
+    if (!ds.success || !dsFr.success) return { error: "Uhrzeit ungültig." };
+    if (!ds.data) return { error: "Bitte den Dienstschluss angeben." };
+  }
 
   const von = formData.getAll("von").map(String);
   const bis = formData.getAll("bis").map(String);
@@ -278,8 +281,12 @@ export async function savePlanungAction(
   const vorher = parseAngaben(election.wahlausschreibenAngaben);
   const angaben = {
     ...vorher,
-    dienstschluss: ds.data,
-    dienstschlussFreitag: dsFr.data || undefined,
+    ...(nurAbwesenheiten
+      ? {}
+      : {
+          dienstschluss: ds.success ? ds.data : undefined,
+          dienstschlussFreitag: (dsFr.success && dsFr.data) || undefined,
+        }),
     abwesenheiten: zeitraeume.data.length ? zeitraeume.data : undefined,
   };
   await prisma.election.update({
@@ -292,18 +299,12 @@ export async function savePlanungAction(
     action: "election.planung",
     objectType: "election",
     objectId: election.id,
-    fields: ["dienstschluss", "dienstschlussFreitag", "abwesenheiten"],
+    fields: nurAbwesenheiten
+      ? ["abwesenheiten"]
+      : ["dienstschluss", "dienstschlussFreitag", "abwesenheiten"],
   });
   refresh(election.id);
   return { ok: true, message: "Gespeichert." };
-}
-
-/** Vorgeschlagenes Erlassdatum des Wahlausschreibens übernehmen (gleiche Prüfung wie „Termin ändern“). */
-export async function erlassVorschlagUebernehmenAction(
-  formData: FormData,
-): Promise<void> {
-  const r = await terminAendernAction({}, formData);
-  if (r.error) throw new Error(r.error);
 }
 
 /** Dienstschluss des jeweiligen Tages bei ALLEN offenen Fristenden eintragen (überschreibt abweichende Uhrzeiten). */

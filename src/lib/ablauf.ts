@@ -300,6 +300,12 @@ export const SCHRITTE: Record<
     aufgabe: "Wahlergebnis zwei Wochen aushängen",
     pfad: "ergebnis/bekanntmachung",
   },
+  vernichtung_wahlbriefe: {
+    phase: "abschliessen",
+    aufgabe:
+      "Zurückgewiesene Wahlbriefe aus der Anlage zur Niederschrift vernichten",
+    pfad: "wahlakte",
+  },
   anfechtung_ende: {
     phase: "abschliessen",
     aufgabe:

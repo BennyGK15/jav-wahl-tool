@@ -5,12 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import {
-  briefwahlStepAction,
-  markVotedAction,
-  undoVotedAction,
-  type VoteResult,
-} from "./actions";
+import { markVotedAction, undoVotedAction, type VoteResult } from "./actions";
 
 export interface VoteRow {
   id: string;
@@ -24,6 +19,35 @@ export interface VoteRow {
   briefEingegangen: boolean;
   /** Anschrift für den Versand hinterlegt (Inhalt bleibt auf dem Server) */
   briefAnschrift: boolean;
+  /** Wahlbrief zurückgewiesen (§ 23 Abs. 3 LPVGWO) */
+  briefZurueckgewiesen: boolean;
+}
+
+/** Briefwahl-Stand einer Person – bearbeitet wird auf der Briefwahl-Seite. */
+function BriefStatus({ r, href }: Readonly<{ r: VoteRow; href?: string }>) {
+  if (!r.briefBeantragt)
+    return <span className="text-muted-foreground">–</span>;
+  const text = r.briefZurueckgewiesen
+    ? "Wahlbrief zurückgewiesen"
+    : r.briefEingegangen
+      ? "Wahlbrief da"
+      : r.briefVersandt
+        ? "Unterlagen versandt"
+        : r.briefAnschrift
+          ? "Briefwahl"
+          : "Briefwahl · Anschrift fehlt";
+  const badge = (
+    <Badge variant={r.briefZurueckgewiesen ? "warning" : "secondary"}>
+      {text}
+    </Badge>
+  );
+  return href ? (
+    <a href={href} className="no-underline">
+      {badge}
+    </a>
+  ) : (
+    badge
+  );
 }
 
 type Filter = "alle" | "offen" | "gewaehlt" | "brief";
@@ -37,12 +61,12 @@ const FILTER: Record<Filter, string> = {
 export function VoteList({
   rows,
   canCorrect,
-  anschriftenHref,
+  briefwahlHref,
 }: Readonly<{
   rows: VoteRow[];
   canCorrect: boolean;
-  /** Seite zum Erfassen der Anschriften */
-  anschriftenHref?: string;
+  /** Briefwahl-Seite (nur mit Bearbeitungsrecht) */
+  briefwahlHref?: string;
 }>) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("offen");
@@ -146,52 +170,7 @@ export function VoteList({
                       {r.nachname}, {r.vorname}
                     </td>
                     <td className="py-2 pr-4">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {(
-                          [
-                            ["beantragt", r.briefBeantragt, "Antrag"],
-                            ["versandt", r.briefVersandt, "Versand"],
-                            ["eingegangen", r.briefEingegangen, "Wahlbrief da"],
-                          ] as const
-                        ).map(([step, done, label]) =>
-                          canCorrect ? (
-                            <Button
-                              key={step}
-                              size="sm"
-                              variant={done ? "secondary" : "ghost"}
-                              disabled={busy || Boolean(r.votedAt)}
-                              onClick={() =>
-                                run(
-                                  r.id,
-                                  `${name}: ${label} ${done ? "zurückgenommen" : "erfasst"}.`,
-                                  () => briefwahlStepAction(r.id, step),
-                                )
-                              }
-                              aria-pressed={done}
-                            >
-                              {done ? "✓ " : ""}
-                              {label}
-                            </Button>
-                          ) : done ? (
-                            <Badge key={step} variant="secondary">
-                              {label}
-                            </Badge>
-                          ) : null,
-                        )}
-                        {r.briefBeantragt &&
-                          !r.briefVersandt &&
-                          !r.briefAnschrift &&
-                          (anschriftenHref ? (
-                            <a
-                              href={anschriftenHref}
-                              className="text-xs font-semibold text-destructive"
-                            >
-                              Anschrift fehlt
-                            </a>
-                          ) : (
-                            <Badge variant="warning">Anschrift fehlt</Badge>
-                          ))}
-                      </div>
+                      <BriefStatus r={r} href={briefwahlHref} />
                     </td>
                     <td className="py-2">
                       {r.votedAt ? (
@@ -223,18 +202,17 @@ export function VoteList({
                             </Button>
                           )}
                         </div>
-                      ) : r.briefEingegangen ? (
-                        <Button
-                          size="sm"
-                          disabled={busy}
-                          onClick={() =>
-                            run(r.id, `${name}: Briefwahl vermerkt.`, () =>
-                              markVotedAction(r.id, "brief"),
-                            )
-                          }
-                        >
-                          Wahlbrief vermerken
-                        </Button>
+                      ) : r.briefEingegangen && !r.briefZurueckgewiesen ? (
+                        <span className="text-xs text-muted-foreground">
+                          Wahlbrief liegt vor – Prüfung auf der{" "}
+                          {briefwahlHref ? (
+                            <a href={briefwahlHref} className="underline">
+                              Briefwahl-Seite
+                            </a>
+                          ) : (
+                            "Briefwahl-Seite"
+                          )}
+                        </span>
                       ) : (
                         <Button
                           size="sm"

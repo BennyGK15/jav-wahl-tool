@@ -167,6 +167,7 @@ export function WahlausschreibenDokument({ v }: { v: WahlausschreibenView }) {
         <p>
           Wahlberechtigte, die am Wahltag verhindert sind, können die Unterlagen
           für die schriftliche Stimmabgabe beim Wahlvorstand anfordern.
+          {v.briefwahlAnordnung && <> {v.briefwahlAnordnung}</>}
           {v.briefwahlHinweis && <> {v.briefwahlHinweis}</>}
         </p>
       </Abschnitt>

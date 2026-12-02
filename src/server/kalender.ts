@@ -77,8 +77,14 @@ export async function ladeKalender(
   const letzterWahltag = election.letzterWahltag
     ? fromDbDate(election.letzterWahltag)
     : null;
+  const zurueckgewieseneWahlbriefe = await prisma.voter.count({
+    where: { electionId, wahlbriefZurueckgewiesen: { not: null } },
+  });
   const gesetzlich = Object.fromEntries(
-    gesetzlicherKalender(election, rules).map((e) => [e.key, e.date]),
+    gesetzlicherKalender(
+      { ...election, zurueckgewieseneWahlbriefe },
+      rules,
+    ).map((e) => [e.key, e.date]),
   );
   const geplant: Record<string, IsoDate> = Object.fromEntries(
     election.deadlines.map((d) => [d.ruleKey, fromDbDate(d.datum)]),

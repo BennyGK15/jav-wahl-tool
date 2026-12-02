@@ -7,8 +7,10 @@ import { toBerlinLocal, toDbDate, todayBerlin } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requirePermission } from "@/lib/session";
 import { recalculateDeadlines } from "@/server/elections";
+import { naechstesErsatzmitglied } from "@/lib/nachruecken";
 import {
   gewaehlteUndErsatz,
+  ladeMitgliedschaft,
   loadErgebnis,
   VERSAMMLUNG_KENNWORT,
 } from "@/server/ergebnis";
@@ -225,6 +227,9 @@ export async function feststellenAction(
         const data = {
           ergebnis: r?.ergebnis ?? ("nicht_gewaehlt" as const),
           rang: r?.rang ?? null,
+          annahme: null,
+          annahmeAm: null,
+          eingetretenFuer: null,
         };
         return prisma.resultEntry.upsert({
           where: { electionId_candidateId: { electionId, candidateId } },
@@ -275,7 +280,13 @@ export async function aufhebenAction(
       }),
       prisma.resultEntry.updateMany({
         where: { electionId },
-        data: { ergebnis: "nicht_gewaehlt", rang: null },
+        data: {
+          ergebnis: "nicht_gewaehlt",
+          rang: null,
+          annahme: null,
+          annahmeAm: null,
+          eingetretenFuer: null,
+        },
       }),
       prisma.election.update({
         where: { id: electionId },
@@ -423,4 +434,87 @@ export async function setBekanntgabeAction(
         "Gespeichert. Aushang und Anfechtungsfrist wurden neu berechnet.",
     };
   });
+}
+
+// ---------------------------------------------------------------------------
+// Annahme bzw. Ablehnung der Wahl, Eintritt von Ersatzmitgliedern (§ 27 LPVG)
+// ---------------------------------------------------------------------------
+
+async function nurNachFeststellung(electionId: string) {
+  const r = await prisma.result.findUnique({
+    where: { electionId },
+    select: { festgestelltAm: true },
+  });
+  if (!r?.festgestelltAm)
+    throw new Error("Erst nach Feststellung des Ergebnisses möglich.");
+}
+
+/** Erklärung einer gewählten bzw. eingetretenen Person zur Annahme der Wahl erfassen. */
+export async function setAnnahmeAction(formData: FormData): Promise<void> {
+  const session = await requirePermission("voters.edit");
+  const electionId = uuid.parse(formData.get("electionId"));
+  const candidateId = uuid.parse(formData.get("candidateId"));
+  const wert = z
+    .enum(["angenommen", "abgelehnt", "offen"])
+    .parse(formData.get("wert"));
+  await nurNachFeststellung(electionId);
+  const eintraege = await ladeMitgliedschaft(electionId);
+  const e = eintraege.find((x) => x.candidateId === candidateId);
+  if (!e || (e.ergebnis !== "gewaehlt" && !e.eingetretenFuer))
+    throw new Error("Nur Gewählte und eingetretene Ersatzmitglieder.");
+  // Eine Ablehnung lässt sich nicht mehr zurücknehmen, wenn schon jemand nachgerückt ist
+  if (
+    e.annahme === "abgelehnt" &&
+    wert !== "abgelehnt" &&
+    eintraege.some((x) => x.eingetretenFuer === candidateId)
+  )
+    throw new Error(
+      "Für diese Person ist bereits ein Ersatzmitglied eingetreten.",
+    );
+  await prisma.resultEntry.update({
+    where: { id: e.id },
+    data:
+      wert === "offen"
+        ? { annahme: null, annahmeAm: null }
+        : { annahme: wert, annahmeAm: new Date() },
+  });
+  await writeAudit({
+    userId: session.user.id,
+    action: `result.annahme.${wert}`,
+    objectType: "election",
+    objectId: electionId,
+    fields: [candidateId],
+  });
+  refresh(electionId);
+}
+
+/** Nächstes Ersatzmitglied für eine Person eintreten lassen, die die Wahl abgelehnt hat. */
+export async function eintretenAction(formData: FormData): Promise<void> {
+  const session = await requirePermission("voters.edit");
+  const electionId = uuid.parse(formData.get("electionId"));
+  const fuer = uuid.parse(formData.get("fuer"));
+  await nurNachFeststellung(electionId);
+  const d = await loadErgebnis(electionId);
+  if (!d.wahlverfahren) throw new Error("Kein Wahlverfahren.");
+  const eintraege = await ladeMitgliedschaft(electionId);
+  const person = eintraege.find((x) => x.candidateId === fuer);
+  if (person?.annahme !== "abgelehnt")
+    throw new Error("Nachrücken nur für Personen, die abgelehnt haben.");
+  if (eintraege.some((x) => x.eingetretenFuer === fuer))
+    throw new Error("Für diese Person ist bereits jemand eingetreten.");
+  const next = naechstesErsatzmitglied(eintraege, fuer, d.wahlverfahren);
+  if (!next) throw new Error("Kein Ersatzmitglied mehr vorhanden.");
+  const ziel = eintraege.find((x) => x.candidateId === next.candidateId)!;
+  await prisma.resultEntry.update({
+    where: { id: ziel.id },
+    data: { eingetretenFuer: fuer },
+  });
+  await writeAudit({
+    userId: session.user.id,
+    action: "result.ersatz.eingetreten",
+    objectType: "election",
+    objectId: electionId,
+    fields: [`fuer:${fuer}`, `ersatz:${next.candidateId}`],
+  });
+  refresh(electionId);
 }

@@ -106,6 +106,15 @@ export const SPIELRAUM: Record<string, SpielraumDef> = {
     art: "mindestens",
     erklaerung: "Mindestens zwei Wochen – länger aushängen ist unschädlich.",
   },
+  vernichtung_wahlbriefe: {
+    art: "fest",
+    erklaerung:
+      "Ein Monat nach Bekanntmachung des Ergebnisses bzw. nach Abschluss einer Anfechtung.",
+    bestimmtDurch: {
+      text: "die Bekanntgabe des Ergebnisses",
+      pfad: "ergebnis",
+    },
+  },
   anfechtung_ende: {
     art: "fest",
     erklaerung: "12 Arbeitstage ab Bekanntgabe des Wahlergebnisses.",

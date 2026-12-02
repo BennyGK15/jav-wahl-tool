@@ -21,12 +21,15 @@ export function PlanungForm({
   dienstschlussFreitag,
   abwesenheiten,
   wahltag,
+  nurAbwesenheiten = false,
 }: Readonly<{
   electionId: string;
   dienstschluss?: string;
   dienstschlussFreitag?: string;
   abwesenheiten: readonly Zeitraum[];
   wahltag: string;
+  /** Nur die Abwesenheitszeiten zeigen (Einrichtungsassistent); der Dienstschluss bleibt unverändert. */
+  nurAbwesenheiten?: boolean;
 }>) {
   const [state, action, pending] = useActionState(savePlanungAction, initial);
   const [zeilen, setZeilen] = useState<Zeitraum[]>(() => [...abwesenheiten]);
@@ -40,38 +43,43 @@ export function PlanungForm({
   return (
     <form action={action} className="grid gap-6">
       <input type="hidden" name="electionId" value={electionId} />
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 font-semibold">
-          Dienstschluss der Mehrheit der Wahlberechtigten
-        </legend>
-        <div className="flex flex-wrap items-end gap-4">
-          <label className="grid gap-1 text-sm">
-            <span>Montag bis Donnerstag</span>
-            <Input
-              name="dienstschluss"
-              type="time"
-              required
-              defaultValue={dienstschluss ?? ""}
-              className="w-32"
-            />
-          </label>
-          <label className="grid gap-1 text-sm">
-            <span>Freitag (falls abweichend)</span>
-            <Input
-              name="dienstschlussFreitag"
-              type="time"
-              defaultValue={dienstschlussFreitag ?? ""}
-              className="w-32"
-            />
-          </label>
-        </div>
-        <p className="text-xs text-muted-foreground">
-          Ein Fristende darf nicht vor dem Dienstschluss der Mehrheit an diesem
-          Tag liegen (§ 55 Abs. 2 LPVGWO). Endet eine Frist an einem Freitag,
-          gilt der Freitags-Dienstschluss – die Frist auf Montag zu verschieben,
-          wäre eine unzulässige Verlängerung.
-        </p>
-      </fieldset>
+      {nurAbwesenheiten && (
+        <input type="hidden" name="nurAbwesenheiten" value="1" />
+      )}
+      {!nurAbwesenheiten && (
+        <fieldset className="grid gap-2">
+          <legend className="mb-1 font-semibold">
+            Dienstschluss der Mehrheit der Wahlberechtigten
+          </legend>
+          <div className="flex flex-wrap items-end gap-4">
+            <label className="grid gap-1 text-sm">
+              <span>Montag bis Donnerstag</span>
+              <Input
+                name="dienstschluss"
+                type="time"
+                required
+                defaultValue={dienstschluss ?? ""}
+                className="w-32"
+              />
+            </label>
+            <label className="grid gap-1 text-sm">
+              <span>Freitag (falls abweichend)</span>
+              <Input
+                name="dienstschlussFreitag"
+                type="time"
+                defaultValue={dienstschlussFreitag ?? ""}
+                className="w-32"
+              />
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Ein Fristende darf nicht vor dem Dienstschluss der Mehrheit an
+            diesem Tag liegen (§ 55 Abs. 2 LPVGWO). Endet eine Frist an einem
+            Freitag, gilt der Freitags-Dienstschluss – die Frist auf Montag zu
+            verschieben, wäre eine unzulässige Verlängerung.
+          </p>
+        </fieldset>
+      )}
 
       <fieldset className="grid gap-2">
         <legend className="mb-1 font-semibold">
@@ -192,7 +200,11 @@ export function PlanungForm({
 
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending}>
-          {pending ? "Speichere …" : "Planung speichern"}
+          {pending
+            ? "Speichere …"
+            : nurAbwesenheiten
+              ? "Abwesenheiten speichern"
+              : "Planung speichern"}
         </Button>
         {state.error && (
           <p role="alert" className="text-sm text-destructive">

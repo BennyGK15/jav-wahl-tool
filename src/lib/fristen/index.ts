@@ -560,6 +560,13 @@ export function aushangErgebnisEnde(bekanntgabe: IsoDate): IsoDate {
   return addDays(bekanntgabe, AUSHANG_ERGEBNIS.tage);
 }
 
+/** Vernichtung zurückgewiesener Wahlbriefe: ein Monat nach Bekanntmachung bzw. nach Abschluss einer Anfechtung (§ 23 LPVGWO). */
+export const VERNICHTUNG_WAHLBRIEFE = {
+  key: "vernichtung_wahlbriefe",
+  label: "Zurückgewiesene Wahlbriefe vernichten",
+  legalBasis: "§ 23 LPVGWO",
+} as const;
+
 /** Bezeichnung + Rechtsgrundlage für ereignisbezogene Fristen (Ergänzung zu den Regeln aus der Datenbank). */
 export const ZUSATZ_FRISTEN: Record<
   string,
@@ -573,6 +580,10 @@ export const ZUSATZ_FRISTEN: Record<
   [AUSHANG_ERGEBNIS.key]: {
     label: AUSHANG_ERGEBNIS.label,
     legalBasis: AUSHANG_ERGEBNIS.legalBasis,
+  },
+  [VERNICHTUNG_WAHLBRIEFE.key]: {
+    label: VERNICHTUNG_WAHLBRIEFE.label,
+    legalBasis: VERNICHTUNG_WAHLBRIEFE.legalBasis,
   },
 };
 
