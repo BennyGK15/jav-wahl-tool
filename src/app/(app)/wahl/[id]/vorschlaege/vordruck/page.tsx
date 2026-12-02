@@ -96,12 +96,11 @@ export default async function VordruckPage({
     : v.vorschlaegeBis;
   const mitGeschlecht = v.mitglieder >= 3;
   const sollBewerber = v.mitglieder * 2; // § 12 Abs. 1 LPVGWO: mindestens doppelt so viele Bewerber wie zu wählen
-  const zeilenBewerber = Math.max(sollBewerber, 4);
+  // Großzügig bemessen: doppelt so viele Zeilen wie mindestens nötig, damit Ersatz und Reserve Platz haben
+  const zeilenBewerber = Math.max(sollBewerber, 4) * 2;
   const min = v.mindestUnterschriften;
-  const zeilenUnterschriften = Math.min(
-    Math.max(Math.ceil((min ?? 10) * 1.5), 12),
-    80,
-  );
+  const zeilenUnterschriften =
+    Math.min(Math.max(Math.ceil((min ?? 10) * 1.5), 12), 80) * 2;
   const fehlt = [
     !fristBis && "Uhrzeit des Fristendes (Wahlkalender)",
     !v.einreichungsstelle && "Einreichungsstelle (Wahlausschreiben)",
@@ -411,8 +410,12 @@ export default async function VordruckPage({
             {mitGeschlecht && (
               <li>
                 <strong>Frauen und Männer</strong> entsprechend ihrem Anteil
-                berücksichtigen oder die Abweichung schriftlich begründen
-                (Abschnitt 4).
+                berücksichtigen: Unter den Wahlberechtigten sind{" "}
+                <Wert v={v.geschlechterAnteile} l="Anteile Frauen/Männer" />;
+                daraus entfallen <Wert v={sitzeFM} l="Sitze Frauen/Männer" /> (§
+                8 LPVGWO). Der Wahlvorschlag muss also mindestens so viele
+                Frauen und Männer enthalten – sonst die Abweichung schriftlich
+                begründen (Abschnitt 4).
               </li>
             )}
             <li>

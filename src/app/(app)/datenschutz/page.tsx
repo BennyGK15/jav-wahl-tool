@@ -26,10 +26,15 @@ import {
   loadAufgabenStand,
   loadDatenschutzAngaben,
   loadEinreichungStatus,
+  loadRueckmeldungStatus,
 } from "@/server/einstellungen";
-import { toggleAufgabeAction, zurueckziehenAction } from "./actions";
+import {
+  rueckmeldungSchliessenAction,
+  toggleAufgabeAction,
+  zurueckziehenAction,
+} from "./actions";
 import { DatenschutzForm } from "./datenschutz-form";
-import { EinreichungForm } from "./einreichung-form";
+import { EinreichungForm, PruefungAnfordernForm } from "./einreichung-form";
 
 export const metadata = { title: "Datenschutz-Unterlagen" };
 
@@ -38,7 +43,11 @@ export default async function DatenschutzPage() {
   const darfBearbeiten = hasPermission(session.user.role, "privacy.manage");
   const darfEinreichen = hasPermission(session.user.role, "privacy.submit");
   const { angaben, geaendertAm } = await loadDatenschutzAngaben();
-  const einreichung = await loadEinreichungStatus(geaendertAm);
+  const einreichung = await loadEinreichungStatus(geaendertAm, angaben);
+  const rueckmeldung = await loadRueckmeldungStatus();
+  const vollstaendig = angabenVollstaendig(angaben);
+  // Wahlvorstand/Administration: kann bearbeiten, aber nicht einreichen
+  const fuerVorstand = darfBearbeiten && !darfEinreichen;
   const aufgaben = aufgabenStatus(
     angaben,
     await loadAufgabenStand(),
@@ -96,7 +105,9 @@ export default async function DatenschutzPage() {
                 : "Die/der Datenschutzbeauftragte hat die Unterlagen noch nicht eingereicht."
               : `Eingereicht am ${formatBerlinDateTime(einreichung.eingereichtAm)}${einreichung.name ? ` von ${einreichung.name}` : ""}.`}
             {einreichung.art === "geaendert" &&
-              " Die Angaben wurden danach noch einmal geändert – bitte erneut einreichen."}
+              (darfEinreichen
+                ? " Die Angaben wurden danach geändert – bitte prüfen und erneut einreichen."
+                : " Die Angaben wurden danach geändert. Damit die Unterlagen wieder als abgestimmt gelten, muss die/der Datenschutzbeauftragte sie erneut einreichen – unten können Sie darum bitten.")}
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
@@ -105,12 +116,68 @@ export default async function DatenschutzPage() {
               {einreichung.anmerkung}
             </blockquote>
           )}
-          {darfEinreichen && einreichung.art !== "eingereicht" && (
-            <EinreichungForm
-              erneut={einreichung.art === "geaendert"}
-              vollstaendig={angabenVollstaendig(angaben)}
-            />
+          {rueckmeldung && (
+            <div className="grid gap-2 rounded-sm border-l-4 border-l-brand-yellow bg-highlight p-3 text-sm">
+              <p className="font-semibold">
+                {darfEinreichen
+                  ? "Der Wahlvorstand bittet um (erneute) Prüfung"
+                  : "Sie haben um (erneute) Prüfung gebeten"}{" "}
+                <span className="font-normal text-muted-foreground">
+                  – {formatBerlinDateTime(rueckmeldung.am)}
+                  {rueckmeldung.name ? `, ${rueckmeldung.name}` : ""}
+                </span>
+              </p>
+              {rueckmeldung.text && (
+                <p className="whitespace-pre-line">{rueckmeldung.text}</p>
+              )}
+              <form action={rueckmeldungSchliessenAction}>
+                <Button type="submit" size="sm" variant="outline">
+                  {darfEinreichen
+                    ? "Ohne erneute Einreichung schließen"
+                    : "Bitte zurücknehmen"}
+                </Button>
+              </form>
+            </div>
           )}
+          {darfEinreichen &&
+            (einreichung.art !== "eingereicht" || rueckmeldung) && (
+              <EinreichungForm
+                erneut={einreichung.art !== "offen"}
+                vollstaendig={vollstaendig}
+              />
+            )}
+          {fuerVorstand &&
+            !rueckmeldung &&
+            einreichung.art !== "eingereicht" && (
+              <PruefungAnfordernForm
+                label={
+                  einreichung.art === "geaendert"
+                    ? "Um erneute Prüfung bitten"
+                    : "Um Prüfung und Einreichung bitten"
+                }
+                platzhalter={
+                  einreichung.art === "geaendert"
+                    ? "z. B. was geändert wurde und warum"
+                    : "z. B. dass alle Angaben ausgefüllt sind"
+                }
+              />
+            )}
+          {fuerVorstand &&
+            !rueckmeldung &&
+            einreichung.art === "eingereicht" &&
+            einreichung.anmerkung && (
+              <details className="text-sm">
+                <summary className="cursor-pointer font-semibold">
+                  Auf die Anmerkung antworten
+                </summary>
+                <div className="mt-3">
+                  <PruefungAnfordernForm
+                    label="Antwort senden und um erneute Prüfung bitten"
+                    platzhalter="z. B. wie die Hinweise umgesetzt wurden"
+                  />
+                </div>
+              </details>
+            )}
           {darfEinreichen && einreichung.art !== "offen" && (
             <form action={zurueckziehenAction}>
               <ConfirmSubmitButton

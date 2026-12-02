@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   angabenVollstaendig,
+  angabenStand,
   aufgabenStatus,
   einreichungStatus,
 } from "./datenschutz";
@@ -56,5 +57,42 @@ describe("Einreichung der Datenschutz-Unterlagen", () => {
         dsbKontakt: "f",
       }),
     ).toBe(true);
+  });
+});
+
+describe("Einreichung mit gespeichertem Stand", () => {
+  const angaben = {
+    verantwortlicheStelle: "Stadt Musterstadt",
+    anschrift: "Marktplatz 1",
+  };
+  const e = {
+    eingereichtAm: "2026-12-01T10:00:00.000Z",
+    stand: angabenStand(angaben),
+  };
+  const spaeter = new Date("2026-12-02T10:00:00.000Z");
+
+  it("bloßes erneutes Speichern ändert nichts", () => {
+    expect(einreichungStatus(e, spaeter, { ...angaben }).art).toBe(
+      "eingereicht",
+    );
+  });
+  it("Reihenfolge und Leerzeichen spielen keine Rolle", () => {
+    expect(
+      einreichungStatus(e, spaeter, {
+        anschrift: " Marktplatz 1 ",
+        verantwortlicheStelle: "Stadt Musterstadt",
+      }).art,
+    ).toBe("eingereicht");
+  });
+  it("eine inhaltliche Änderung verlangt erneute Einreichung", () => {
+    expect(
+      einreichungStatus(e, spaeter, { ...angaben, anschrift: "Rathaus 2" }).art,
+    ).toBe("geaendert");
+  });
+  it("ältere Einreichungen ohne Stand: Zeitpunkt entscheidet", () => {
+    expect(
+      einreichungStatus({ eingereichtAm: e.eingereichtAm }, spaeter, angaben)
+        .art,
+    ).toBe("geaendert");
   });
 });

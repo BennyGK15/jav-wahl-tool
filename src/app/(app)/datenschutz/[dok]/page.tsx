@@ -434,7 +434,7 @@ export default async function DatenschutzDokumentPage({
   const art = dok as DatenschutzDokument;
   const meta = DATENSCHUTZ_DOKUMENTE[art];
   const { angaben, geaendertAm } = await loadDatenschutzAngaben();
-  const einreichung = await loadEinreichungStatus(geaendertAm);
+  const einreichung = await loadEinreichungStatus(geaendertAm, angaben);
   const offeneAufgaben = aufgabenStatus(
     angaben,
     await loadAufgabenStand(),

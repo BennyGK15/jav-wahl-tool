@@ -392,3 +392,23 @@
     }
   }
 }
+
+/*
+ * Auswahlfelder: eigener Pfeil mit Abstand zum rechten Rand (der Browser-Pfeil klebt sonst am Rand).
+ * Bewusst außerhalb der Ebenen, damit er gegen Utilities wie px-2 gewinnt. Der Pfeil folgt der Textfarbe.
+ */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  padding-inline-end: 2.25rem;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position:
+    calc(100% - 1rem) 50%,
+    calc(100% - 0.7rem) 50%;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+}
+select:not([multiple]):not([size]):disabled {
+  opacity: 0.6;
+}

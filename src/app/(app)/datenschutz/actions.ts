@@ -11,9 +11,11 @@ import {
 import { ForbiddenError, requirePermission } from "@/lib/session";
 import {
   deleteEinreichung,
+  deleteRueckmeldung,
   loadDatenschutzAngaben,
   saveDatenschutzAngaben,
   saveEinreichung,
+  saveRueckmeldung,
   toggleAufgabe,
 } from "@/server/einstellungen";
 import { z } from "zod";
@@ -93,7 +95,11 @@ export async function einreichenAction(
     const { angaben } = await loadDatenschutzAngaben();
     if (!angabenVollstaendig(angaben))
       return { error: "Bitte zuerst alle Angaben ausfüllen und speichern." };
-    await saveEinreichung(anmerkung.data || undefined, session.user.id);
+    await saveEinreichung(
+      anmerkung.data || undefined,
+      session.user.id,
+      angaben,
+    );
     await writeAudit({
       userId: session.user.id,
       action: "privacy.submitted",
@@ -116,6 +122,51 @@ export async function zurueckziehenAction(): Promise<void> {
     action: "privacy.withdrawn",
     objectType: "einstellung",
     objectId: "datenschutz-einreichung",
+  });
+  revalidatePath("/", "layout");
+}
+
+/**
+ * Der Wahlvorstand (oder die Administration) bittet die/den Datenschutzbeauftragte(n), die Unterlagen
+ * (erneut) zu prüfen und einzureichen – z. B. nach einer Änderung oder als Antwort auf eine Anmerkung.
+ */
+export async function pruefungAnfordernAction(
+  _prev: EinreichungState,
+  formData: FormData,
+): Promise<EinreichungState> {
+  try {
+    const session = await requirePermission("privacy.manage");
+    const text = z
+      .string()
+      .trim()
+      .max(ANMERKUNG_MAX, `Nachricht höchstens ${ANMERKUNG_MAX} Zeichen`)
+      .safeParse(String(formData.get("text") ?? ""));
+    if (!text.success)
+      return { error: text.error.issues[0]?.message ?? "Eingabe ungültig" };
+    await saveRueckmeldung(text.data || undefined, session.user.id);
+    await writeAudit({
+      userId: session.user.id,
+      action: "privacy.review.requested",
+      objectType: "einstellung",
+      objectId: "datenschutz-rueckmeldung",
+    });
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof ForbiddenError) return { error: "Keine Berechtigung." };
+    throw e;
+  }
+}
+
+/** Bitte um Prüfung zurücknehmen bzw. – durch die/den DSB – als gesehen schließen. */
+export async function rueckmeldungSchliessenAction(): Promise<void> {
+  const session = await requirePermission("privacy.manage");
+  await deleteRueckmeldung();
+  await writeAudit({
+    userId: session.user.id,
+    action: "privacy.review.closed",
+    objectType: "einstellung",
+    objectId: "datenschutz-rueckmeldung",
   });
   revalidatePath("/", "layout");
 }

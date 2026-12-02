@@ -257,12 +257,31 @@ export const einreichungSchema = z.object({
   eingereichtAm: z.string(),
   von: z.string().optional(),
   anmerkung: z.string().max(ANMERKUNG_MAX).optional(),
+  /** Inhalt der Angaben zum Zeitpunkt der Einreichung (siehe angabenStand) */
+  stand: z.string().optional(),
 });
 export type Einreichung = z.infer<typeof einreichungSchema>;
 
+/** Bitte des Wahlvorstands an die/den Datenschutzbeauftragte(n), die Unterlagen (erneut) zu prüfen. */
+export const rueckmeldungSchema = z.object({
+  am: z.string(),
+  von: z.string().optional(),
+  text: z.string().max(ANMERKUNG_MAX).optional(),
+});
+export type Rueckmeldung = z.infer<typeof rueckmeldungSchema>;
+
+/** Vergleichbarer Stand der Angaben – unabhängig von der Reihenfolge der Felder und von leeren Werten. */
+export function angabenStand(a: DatenschutzAngaben): string {
+  const eintraege = Object.entries(a)
+    .filter(([, v]) => v != null && String(v).trim() !== "")
+    .map(([k, v]) => [k, String(v).trim()] as const)
+    .sort(([x], [y]) => x.localeCompare(y));
+  return JSON.stringify(eintraege);
+}
+
 export type EinreichungStatus =
   | { art: "offen" }
-  /** „geaendert“: Die Angaben wurden nach der Einreichung noch einmal gespeichert – bitte erneut einreichen. */
+  /** „geaendert“: Die Angaben unterscheiden sich vom eingereichten Stand – erneut einreichen. */
   | {
       art: "eingereicht" | "geaendert";
       eingereichtAm: Date;
@@ -270,15 +289,23 @@ export type EinreichungStatus =
       anmerkung: string | null;
     };
 
+/**
+ * Stand der Einreichung. Mit `aktuelleAngaben` zählt nur eine inhaltliche Änderung (bloßes erneutes
+ * Speichern oder eine zurückgenommene Änderung lässt die Einreichung gültig). Ohne – oder bei älteren
+ * Einreichungen ohne gespeicherten Stand – entscheidet der Zeitpunkt der letzten Speicherung.
+ */
 export function einreichungStatus(
   e: Einreichung | null,
   angabenGeaendertAm: Date | null,
+  aktuelleAngaben?: DatenschutzAngaben,
 ): EinreichungStatus {
   if (!e) return { art: "offen" };
   const eingereichtAm = new Date(e.eingereichtAm);
   const geaendert =
-    angabenGeaendertAm !== null &&
-    angabenGeaendertAm.getTime() > eingereichtAm.getTime();
+    e.stand !== undefined && aktuelleAngaben !== undefined
+      ? e.stand !== angabenStand(aktuelleAngaben)
+      : angabenGeaendertAm !== null &&
+        angabenGeaendertAm.getTime() > eingereichtAm.getTime();
   return {
     art: geaendert ? "geaendert" : "eingereicht",
     eingereichtAm,

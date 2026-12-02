@@ -26,6 +26,8 @@ const LABELS: Record<string, string> = {
   "deadline.auto_reopened": "Automatischen Haken zurückgenommen",
   "deadline.time": "Uhrzeit eines Termins geändert",
   "deadline.moved": "Termin verschoben",
+  "privacy.review.requested": "Datenschutz: um (erneute) Prüfung gebeten",
+  "privacy.review.closed": "Datenschutz: Bitte um Prüfung geschlossen",
   "briefwahl.anschrift.set": "Anschrift für Briefwahl erfasst",
   "briefwahl.anschrift.changed": "Anschrift für Briefwahl geändert",
   "briefwahl.anschrift.deleted": "Anschrift für Briefwahl gelöscht",

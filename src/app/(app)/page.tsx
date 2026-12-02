@@ -23,6 +23,7 @@ import {
   loadAufgabenStand,
   loadDatenschutzAngaben,
   loadEinreichungStatus,
+  loadRueckmeldungStatus,
 } from "@/server/einstellungen";
 import { getActiveElection } from "@/server/elections";
 import { toggleDeadlineDone } from "./wahl/[id]/actions";
@@ -61,6 +62,9 @@ export default async function Dashboard() {
   const datenschutz = can("privacy.submit")
     ? await loadDatenschutzStand()
     : null;
+  // Wahlvorstand/Administration: Hinweis, wenn die Einreichung nicht mehr zum Stand passt
+  const datenschutzVorstand =
+    !datenschutz && can("privacy.manage") ? await loadDatenschutzStand() : null;
 
   const name =
     session.user.name || session.user.displayUsername || session.user.username;
@@ -113,6 +117,11 @@ export default async function Dashboard() {
             <h2 id="ds-titel" className="text-2xl">
               Datenschutz-Unterlagen
             </h2>
+            {datenschutz.rueckmeldung && (
+              <p className="mt-2 w-fit bg-highlight px-2 py-1 text-sm font-semibold">
+                Der Wahlvorstand bittet um (erneute) Prüfung.
+              </p>
+            )}
             <p className="mt-1 max-w-2xl text-muted-foreground">
               {datenschutz.einreichung.art === "eingereicht"
                 ? `Eingereicht am ${formatBerlinDateTime(datenschutz.einreichung.eingereichtAm)}. Änderungen sind jederzeit möglich – danach bitte erneut einreichen.`
@@ -136,6 +145,22 @@ export default async function Dashboard() {
           </Button>
         </section>
       )}
+
+      {datenschutzVorstand &&
+        datenschutzVorstand.einreichung.art === "geaendert" &&
+        !datenschutzVorstand.rueckmeldung && (
+          <p
+            role="status"
+            className="border-l-4 border-l-foreground bg-highlight p-4 text-sm"
+          >
+            Die Datenschutz-Unterlagen wurden nach der Einreichung geändert und
+            müssen von der/dem Datenschutzbeauftragten erneut eingereicht
+            werden.{" "}
+            <Link href="/datenschutz" className="font-semibold underline">
+              Um erneute Prüfung bitten
+            </Link>
+          </p>
+        )}
 
       {election && can("voters.markVoted") && !can("voters.edit") && (
         <section className="grid gap-4 rounded-sm border-2 border-foreground bg-card p-6 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -501,7 +526,7 @@ export default async function Dashboard() {
 
 async function loadDatenschutzStand() {
   const { angaben, geaendertAm } = await loadDatenschutzAngaben();
-  const einreichung = await loadEinreichungStatus(geaendertAm);
+  const einreichung = await loadEinreichungStatus(geaendertAm, angaben);
   const aufgaben = aufgabenStatus(
     angaben,
     await loadAufgabenStand(),
@@ -509,6 +534,7 @@ async function loadDatenschutzStand() {
   );
   return {
     einreichung,
+    rueckmeldung: await loadRueckmeldungStatus(),
     offen: aufgaben.filter((a) => !a.erledigt).length,
     gesamt: aufgaben.length,
   };
